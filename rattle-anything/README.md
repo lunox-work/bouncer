@@ -16,6 +16,12 @@
   <code>npx skills add lunox-work/rattle-anything -g</code>
 </p>
 
+<p align="center">
+  <img src="assets/card-unsaid.png" width="820" alt="A terminal. The person typed: rattle src/index.ts. The card for readStatus: six promises held on up to 10,000 inputs each, none broke, and four unsaid questions, each with what the code does today. Which old spellings are known? Today readStatus of in-review returns review. Is a status with a dash or underscore around it cleaned the same as spaces? Today it returns null. Does an empty string read as null? Is a tab or newline around a status trimmed? Last line: Not a proof: 10,000 inputs tried, not all inputs.">
+</p>
+
+<p align="center"><sub>A real card from the run below. This module passed its own tests and failed 6 hidden ones, all on the first question.</sub></p>
+
 ---
 
 ## Why
@@ -40,7 +46,8 @@ code you already have. It proves nothing. It tries inputs.
 ## What you get
 
 Say **"rattle this"** to your agent after it writes something (or name a file
-or a function). About a minute later you get one card:
+or a function). About a minute later you get one card. This one is a Rust
+function of ours with two faults planted in it:
 
 ```
 rattle-anything · merge · src/lib.rs
