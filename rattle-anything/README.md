@@ -127,7 +127,7 @@ any of this, which no session here saw.
 | Failing modules with at least one failure on the list       |                  6 of 9 |
 | Time for one module, the whole agent session                | 36–202 s, median 48 s |
 
-Run 2026-12-21, Sonnet 5.5 as the agent using the skill. An independent
+Run 2026-12-20 (UTC), Sonnet 5.5 as the agent using the skill. An independent
 referee session, told to be strict, matched each failing hidden test to the
 card. Every module, contract, card, failing test and the referee's
 instructions:
