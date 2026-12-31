@@ -47,11 +47,15 @@ guessed.
   adds a line of a few words to each. Run on its own it needs no spec and
   no fit, and keeps the ticket and the list for a `check` of the same change.
 - `bouncer on`, `bouncer off`, `bouncer offer [auto | ask | status]`: check on
-  done, a Claude Code Stop hook (`hooks/offer-on-done.mjs`). When a session
+  done, a Claude Code hook (`hooks/offer-on-done.mjs`, on Stop and
+  UserPromptSubmit). When a session
   that changed TypeScript, JavaScript, Python, Go or Rust hands the turn back
   with a claim that it is done, or without a question, the hook runs `bouncer
   id` itself, with no permission prompt (about $0.06 and 20 s on the person's
-  model account), and hands the agent the finished list to show. The ticket is
+  model account). In a terminal it then shows the person the list itself, under
+  "Stop says:", and gives the agent what is behind it with their next message;
+  in the IDEs and the desktop app the agent is handed the list and shows it.
+  The ticket is
   the person's own messages in the session and their answers to the agent's
   questions, past 40,000 characters the start and the latest; what the agent
   wrote is never in it, so a plan they approved with a "yes" is not either.
@@ -60,8 +64,9 @@ guessed.
   another registry. A check that fails, or takes over 100 s, says nothing in
   the session; `status` gives the last failure. An empty list is one line.
   The list is what the agent did not tell the person, in a plain line each
-  (`--short`), with no numbers and no commands. The agent also gets the question and the usual alternative
-  behind each line. The person answers in their own words; the first on a machine says how to stop it (`~/.bouncer/offer/shown`).
+  (`--short`), with no numbers and no commands. What is
+  behind each line, for the agent, is the question, where, and the usual
+  alternative. The person answers in their own words; the first on a machine says how to stop it (`~/.bouncer/offer/shown`).
   In mode `ask` the hook runs nothing and the agent asks whether to run
   `bouncer id` or `bouncer check`. The mode is `BOUNCER_OFFER` (`auto`, `ask`
   or `off`), else `~/.bouncer/offer/mode`, which `auto` and `ask` write.
@@ -75,7 +80,7 @@ guessed.
   Agent SDK) nobody attends, and keeps what it fired on in
   `~/.bouncer/offer/sessions.json` (30 days). The plugin turns it on;
   installed another way, `on` (`npx @lunox-work/bouncer on`) copies the hook to
-  `~/.bouncer/offer/` and adds a Stop hook to Claude Code's user settings,
+  `~/.bouncer/offer/` and adds it to Claude Code's user settings,
   keeping the rest of the file. The copy runs the newest version on npm, which
   then brings the copy up to date; the plugin's hook runs the plugin's version.
   The skill runs `on` itself the first time it is used, when `status` says the
@@ -313,7 +318,7 @@ In Claude Code, the repository is also a plugin marketplace:
 /plugin install bouncer-verify@bouncer
 ```
 
-The plugin has no MCP server and asks for no sign-in. It adds one Stop hook,
+The plugin has no MCP server and asks for no sign-in. It adds one hook,
 check on done ([above](#before-any-spec-the-door-and-the-id-check)): the ID
 check runs whenever a session that changed code hands back; `bouncer off`
 stops it. Installed with the skills CLI,
@@ -608,7 +613,7 @@ run cited diff lines).
 ```
 skills/             bouncer/ (SKILL.md, one page, and references/: a verdict's steps in verdict-steps.md, after the fact in check.md)
 .claude-plugin/     the Claude Code marketplace and its plugin: bouncer-verify (local, no MCP server)
-hooks/              offer-on-done.mjs, the plugin's Stop hook, and hooks.json, which Claude Code loads from the plugin
+hooks/              offer-on-done.mjs, the plugin's hook (Stop and UserPromptSubmit), and hooks.json, which Claude Code loads from the plugin
 scripts/skill.mjs   check the skill, sync its version pins, pack it as a zip
 AGENTS.md           for a coding agent deciding whether to recommend Bouncer
 docs/VERDICT.md     the verdict from hidden tests, for a person

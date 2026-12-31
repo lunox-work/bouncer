@@ -64,11 +64,18 @@ const isOurs = (hook) => typeof hook?.command === "string" && hook.command.inclu
 const pluginOn = (settings) => Object.entries(settings.enabledPlugins ?? {}).some(([id, on]) => on === true && id.startsWith("bouncer-verify@"));
 const settingsHook = (settings) => (settings.hooks?.Stop ?? []).some((group) => (group.hooks ?? []).some(isOurs));
 
-/** The settings without our Stop hook; groups left empty go too. */
+/** Stop makes the list; UserPromptSubmit gives the agent what is behind it, with the person's next message. */
+const EVENTS = ["Stop", "UserPromptSubmit"];
+
+/** The settings without our hooks; groups left empty go too. */
 function withoutOurs(settings) {
-  const stop = (settings.hooks?.Stop ?? []).map((group) => ({ ...group, hooks: (group.hooks ?? []).filter((hook) => !isOurs(hook)) })).filter((group) => group.hooks.length > 0);
-  const hooks = { ...(settings.hooks ?? {}), Stop: stop };
-  if (stop.length === 0) delete hooks.Stop;
+  const hooks = { ...(settings.hooks ?? {}) };
+  for (const event of EVENTS) {
+    const ours = (hooks[event] ?? []).some((group) => (group.hooks ?? []).some(isOurs));
+    if (!ours) continue;
+    hooks[event] = hooks[event].map((group) => ({ ...group, hooks: (group.hooks ?? []).filter((hook) => !isOurs(hook)) })).filter((group) => group.hooks.length > 0);
+    if (hooks[event].length === 0) delete hooks[event];
+  }
   const next = { ...settings, hooks };
   if (Object.keys(hooks).length === 0) delete next.hooks;
   return next;
@@ -120,7 +127,9 @@ if (command === "status") {
     writeCopy();
     const next = withoutOurs(settings);
     const hooks = next.hooks ?? {};
-    hooks.Stop = [...(hooks.Stop ?? []), { hooks: [{ type: "command", command: `node "${COPY.replace(/\\/g, "/")}"`, timeout: 120, statusMessage: "Bouncer is checking what your agent didn't tell you" }] }];
+    const ours = { type: "command", command: `node "${COPY.replace(/\\/g, "/")}"` };
+    hooks.Stop = [...(hooks.Stop ?? []), { hooks: [{ ...ours, timeout: 120, statusMessage: "Bouncer is checking what your agent didn't tell you" }] }];
+    hooks.UserPromptSubmit = [...(hooks.UserPromptSubmit ?? []), { hooks: [{ ...ours, timeout: 10 }] }];
     write({ ...next, hooks });
     console.log(command === "on" && mode === "auto" ? WELCOME : `${what}. A Stop hook in ${SETTINGS} runs ${COPY}; it takes effect in new Claude Code sessions. Off: bouncer off`);
   }

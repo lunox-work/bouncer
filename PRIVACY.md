@@ -10,7 +10,9 @@ authors unless you use Lunox's hosted platform, which is optional (below).
   platform commands below themselves.
 - **Check on done (the plugin's one hook):** when a session hands the turn
   back, it reads that session's transcripts on the machine to count code
-  edits, and keeps what it fired on in `~/.bouncer/offer/`. When code
+  edits, and keeps what it fired on in `~/.bouncer/offer/`,
+  and the details
+  of a list until the person's next message, when the agent gets them. When code
   changed, it runs `bouncer id` through npx, without asking: that sends the
   person's messages in the session, their answers to its questions, what the
   agent wrote since their last message and the change in the checkout to the

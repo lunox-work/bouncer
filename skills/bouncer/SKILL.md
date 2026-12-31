@@ -44,8 +44,8 @@ It is local and needs no sign-in.
 ## The list
 
 What the request never said, and what the agent picked. In Claude Code a hook
-runs it when a session that changed code hands back, and gives you the
-finished list. Otherwise run `bouncer id --ticket - --short --json` in the checkout,
+runs it when a session that changed code hands back. It shows the person the
+list, or gives it to you to show, and says which. Otherwise run `bouncer id --ticket - --short --json` in the checkout,
 with the request on stdin: what the person asked for, as they wrote it,
 follow-ups included. Never your summary of what was built. From an issue:
 `bouncer id --from <url | owner/repo#n | KEY> --short --json`.

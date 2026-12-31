@@ -2,7 +2,9 @@
 
 Status: built on 2026-12-31.
 Since then: [one thing](2026-12-31-one-thing-design.md) made each item one short
-line, and gave the check what the agent wrote since the last message.
+line, gave the check what the agent wrote since the last message, and has the hook
+show the list itself in a terminal, where the agent's copy came with its
+instructions in view.
 
 ## Why
 

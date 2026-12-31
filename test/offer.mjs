@@ -123,7 +123,7 @@ try {
 
   // The hook end to end: its state, once per batch, the guards.
   const home = join(dir, "home");
-  const env = { BOUNCER_HOME: home, CLAUDE_CONFIG_DIR: join(dir, "claude"), CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" };
+  const env = { BOUNCER_HOME: home, CLAUDE_CONFIG_DIR: join(dir, "claude"), CLAUDE_CODE_ENTRYPOINT: "claude-vscode", CLAUDE_CODE_SESSION_ATTENDED: "1" };
   const transcript = join(dir, "s1.jsonl");
   writeFileSync(transcript, [user("add a parser"), edit(join(one, "src/parse.ts"), 3), say("Tiny so far. Done."), user("and the rest of it"), edit(join(one, "src/parse.ts"), 12), say("Done. All tests pass.")].join("\n"));
   const input = { session_id: "s1", transcript_path: transcript };
@@ -162,6 +162,19 @@ try {
   const others = run1({ session_id: "s2f" }).hookSpecificOutput.additionalContext;
   assert.equal(others, contextFor([told(items[0]), items[1]], newest));
   assert.ok(!/zero duration/.test(others));
+  // In a terminal the hook shows the list itself, with nothing of the agent's in it, and the agent gets that part with the next message, once.
+  const inTerminal = { ...env, CLAUDE_CODE_ENTRYPOINT: "cli" };
+  const prompt = (id) => hook({ session_id: id, hook_event_name: "UserPromptSubmit", prompt: "ok" }, inTerminal, check);
+  assert.equal(prompt("s2t"), null, "no list yet");
+  const direct = run1({ session_id: "s2t" }, { ...inTerminal, NO_COLOR: "1" });
+  assert.match(run1({ session_id: "s2k" }, inTerminal).systemMessage, /^\n\x1b\[1;38;5;173mBouncer: one thing your agent didn't tell you:\x1b\[0m\n\n- /);
+  assert.deepEqual(direct, { systemMessage: "\nBouncer: one thing your agent didn't tell you:\n\n- Rejects them.\n\nWant to change any? Just say so." });
+  const handed = prompt("s2t").hookSpecificOutput;
+  assert.equal(handed.hookEventName, "UserPromptSubmit");
+  assert.equal(handed.additionalContext, contextFor([told(items[0]), items[1]], { ...newest, shown: true }));
+  assert.match(handed.additionalContext, /^bouncer-verify, the list: .*They have seen it: don't show it again\./);
+  assert.equal(prompt("s2t"), null, "once");
+  assert.ok(!/[*_]{2}|^_|_$/m.test(listFor(items, { first: true, plain: true })), "no Markdown where nothing renders it");
   answer = { items: items.map(told) };
   assert.equal(run1({ session_id: "s2g" }), null, "the agent has said it all");
   assert.deepEqual([2, 0], (({ items: all, shown }) => [all, shown])(JSON.parse(readFileSync(join(home, "offer", "last.json"), "utf8"))));
@@ -259,7 +272,10 @@ try {
   assert.equal(after.hooks.Stop[0].hooks[0].command, "echo mine");
   assert.match(after.hooks.Stop[1].hooks[0].command, /^node ".*offer[/\\]offer-on-done\.mjs"$/);
   assert.ok(existsSync(join(home, "offer", "offer-on-done.mjs")), "the hook copied under BOUNCER_HOME");
+  assert.equal(after.hooks.UserPromptSubmit.length, 1, "and one that hands the agent what is behind the list");
+  assert.equal(after.hooks.UserPromptSubmit[0].hooks[0].command, after.hooks.Stop[1].hooks[0].command);
   offer("on");
+  assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks.UserPromptSubmit.length, 1);
   assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks.Stop.length, 2, "on twice adds it once");
   assert.match(offer("status").stdout, /^on, auto: lists what your agent decided.*\(about \$0\.06 each\)\. Through a Stop hook in /);
   assert.equal(after.hooks.Stop[1].hooks[0].timeout, JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks.Stop[0].hooks[0].timeout, "the plugin's timeout");
@@ -285,6 +301,7 @@ try {
   const off = offer("off");
   assert.equal(off.status, 0, off.stderr);
   assert.deepEqual(JSON.parse(readFileSync(settings, "utf8")).hooks.Stop, [{ hooks: [{ type: "command", command: "echo mine" }] }]);
+  assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks.UserPromptSubmit, undefined);
   assert.ok(existsSync(join(home, "offer", "off")));
   assert.equal(run1({ session_id: "s8" }), null, "the off flag stops it");
   writeFileSync(settings, JSON.stringify({ enabledPlugins: { "bouncer-verify@bouncer": true } }));
