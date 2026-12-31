@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The gate between a spec and its tests (SKILL.md, step 2). A spec drafted
+// The gate between a spec and its tests (verdict-steps.md, step 2). A spec drafted
 // from a ticket decides what the ticket leaves open, and those decisions
 // are what the hidden suite will hold the agent to, so bin/prepare.mjs
 // generates no suite from a spec.md a person has not confirmed. A
@@ -46,7 +46,7 @@ import { args, confirmingTranscript, firstShown, personAnswers, readJson, sha256
 export { decisions };
 
 /**
- * Whether a person answered between the listing and --by (SKILL.md step 2:
+ * Whether a person answered between the listing and --by (verdict-steps.md step 2:
  * never record a confirmation on your own judgment). At a terminal, the
  * person is typing the command: nothing to check. Otherwise the agent
  * session that listed this spec's decisions is found (lib.mjs
@@ -385,7 +385,7 @@ if (isMain) {
   if (typeof options.from === "string") {
     try {
       const path = await writeTicket(slug, options.from, options);
-      console.log(`${slug}: wrote ${path}. Draft spec.md from it (SKILL.md, step 1).`);
+      console.log(`${slug}: wrote ${path}. Draft spec.md from it (verdict-steps.md, step 1).`);
       process.exit(0);
     } catch (error) {
       console.error(`${slug}: ${error.message}`);

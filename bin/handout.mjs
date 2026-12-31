@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What an implementing agent outside bin/run.mjs may see (SKILL.md, step 4),
+// What an implementing agent outside bin/run.mjs may see (verdict-steps.md, step 4),
 // staged in a new folder: the template, spec.md, the skeleton, the public
 // suite, and BRIEF.md, the agent's brief (prompts/agent.md). Never the
 // hidden suite, the reference, calibration.json or generation.json. Hand

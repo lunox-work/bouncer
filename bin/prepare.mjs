@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// From a confirmed spec to calibrated suites (SKILL.md, step 3). In order:
+// From a confirmed spec to calibrated suites (verdict-steps.md, step 3). In order:
 //
 // - refuses a spec.md no person has confirmed as it stands (bin/confirm.mjs);
 // - runs bin/generate.mjs, with --force when spec.md changed since the

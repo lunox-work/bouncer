@@ -3,7 +3,7 @@
 Read this when the work is a change to one package of the person's own
 TypeScript or Python repository. It is built in their checkout, with the
 package's runner and its existing suite, which must keep passing. The steps
-are the five in SKILL.md, with what is below added.
+are the five in [verdict-steps.md](verdict-steps.md), with what is below added.
 
 ## 0. Fit
 
@@ -60,7 +60,7 @@ and rerun with `--force`.
   the stub and the public suite into the working tree, uncommitted, and prints
   the brief (`runs/<slug>/handout/BRIEF.md`). It refuses if those paths are
   dirty or exist. Give the brief to their agent, or follow it in this session
-  (SKILL.md, "You are not blind"). `--remove` takes the handout out again while
+  (verdict-steps.md, "You are not blind"). `--remove` takes the handout out again while
   it is unchanged.
 - **In CI (blind by placement):** `bouncer seal <slug>` writes one file
   holding the suites. The person stores it where the implementer cannot read

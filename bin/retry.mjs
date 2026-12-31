@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One bounded retry for a blind run that was not accepted (SKILL.md, step
+// One bounded retry for a blind run that was not accepted (verdict-steps.md, step
 // 5): a fresh session on the run's own submitted src/, with the public
 // suite and the brief, told it was not accepted. `--feedback keyed` names
 // the spec scenarios whose hidden tests failed, and the keys of any failing

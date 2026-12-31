@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Whether a package of an existing repository can be a target (SKILL.md,
+// Whether a package of an existing repository can be a target (verdict-steps.md,
 // step 0). Reads the repository at a commit, never its working tree: the
 // lockfile and package manager, the workspaces, the runner (vitest, Jest,
 // or node:test over a tsconfig.test.json build), TypeScript and the Node

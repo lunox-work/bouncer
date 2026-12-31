@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// After a repository target is judged `passed` (SKILL.md, step 5): copies
+// After a repository target is judged `passed` (verdict-steps.md, step 5): copies
 // the hidden suite into the checkout beside the public one, as the
 // repository's own regression tests, and marks the spec promoted in
 // specs/<slug>/promoted.json. From then on bin/judge.mjs and

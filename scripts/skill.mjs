@@ -276,6 +276,7 @@ function checkHooks() {
   for (const file of walk(join(ROOT, "hooks"))) {
     const content = readFileSync(file, "utf8");
     for (const trap of SCANNER_TRAPS) if (trap.test(content)) problems.push(`${relative(ROOT, file)}: ${trap.why}`);
+    for (const [, version] of content.matchAll(PIN)) if (version !== PKG.version) problems.push(`${relative(ROOT, file)}: pins ${version}, package.json is ${PKG.version} (npm run skill:sync)`);
   }
   return problems;
 }
@@ -320,6 +321,12 @@ function sync() {
   }
   for (const name of skills()) {
     const path = join(SKILLS, name, "SKILL.md");
+    const text = readFileSync(path, "utf8");
+    const next = text.replace(PIN, `${PKG.name}@${PKG.version}`);
+    if (next !== text) writeFileSync(path, next);
+  }
+  // The hook runs the CLI at its own version.
+  for (const path of walk(join(ROOT, "hooks"))) {
     const text = readFileSync(path, "utf8");
     const next = text.replace(PIN, `${PKG.name}@${PKG.version}`);
     if (next !== text) writeFileSync(path, next);
@@ -411,10 +418,10 @@ function pluginReadme(plugin, rev) {
     lines.push("## No sign-in", "", "The plugin bundles no MCP server: installing it asks for no sign-in, and its skill runs on the machine.", "");
   }
   if (show(rev, "hooks/hooks.json") !== null) {
-    lines.push("## Check on done", "", "One Stop hook: when a session that changed code hands the turn back, the agent runs Bouncer's ID check, once, and");
-    lines.push("again after a large change: one model session on the person's own account, about $0.06. The hook runs nothing itself,");
-    lines.push("reads only the session's transcripts on the machine and sends nothing. Asked first: `bouncer offer ask`. Off:");
-    lines.push("`bouncer offer off`, or `BOUNCER_OFFER=off`.", "");
+    lines.push("## Check on done", "", "One Stop hook: when a session that changed code hands the turn back, it runs Bouncer's ID check through npx, once, and");
+    lines.push("again after a large change: one model session on the person's own account, about $0.06. It is");
+    lines.push("given the person's own messages in the session and the change in the checkout, and the agent shows the list. Off:");
+    lines.push("`bouncer off`, or `BOUNCER_OFFER=off`. Asked first: `bouncer offer ask`.", "");
   }
   // Links before Data: the directory takes the first privacy link in the README as the plugin's policy.
   const links = Object.entries(LISTING_LINKS).filter(([key]) => manifest[key]);

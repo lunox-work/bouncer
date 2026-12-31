@@ -93,7 +93,7 @@ if (isMain) {
   }
   // An archive spec (bin/import-archive.mjs) was confirmed there, before the hash existed.
   if (!confirmation(slug).ok && readJson(join(from, "imported.json"), null) === null) {
-    console.error(`${slug}: not confirmed as it stands; confirm it first (SKILL.md step 2).`);
+    console.error(`${slug}: not confirmed as it stands; confirm it first (verdict-steps.md step 2).`);
     process.exit(1);
   }
   if (existsSync(join(to, "calibration.json")) && options.force !== true) {
