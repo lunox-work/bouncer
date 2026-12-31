@@ -45,7 +45,7 @@ const EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const HEADLESS = /^(sdk-|mcp$)/;
 const KEEP_DAYS = 30;
 /** The CLI at this hook's version (`npm run skill:sync` moves the pin). */
-export const CLI = "@lunox-work/bouncer@0.8.7";
+export const CLI = "@lunox-work/bouncer@0.9.0";
 /** Under hooks.json's timeout, so a slow check ends here and is noted. */
 const CHECK_MS = 100_000;
 /** What was asked is cut past this: the start and the latest are kept. */
