@@ -6,6 +6,8 @@
 //
 // - What was asked: the person's own messages and answers, from the
 //   session's transcript. Never the agent's words.
+// - What they were told: the agent's last message. A pick it already names
+//   is left out of the list.
 // - What changed: the checkout the agent edited, as `bouncer id` reads it.
 // - The check: `npx @lunox-work/bouncer@<this version> id --json`, one model
 //   session on the person's own account, about $0.06 and 12 seconds. A check
@@ -16,8 +18,9 @@
 // runs nothing) or "off".
 //
 // When it fires, at most once per turn (`stop_hook_active`):
-// - The first time in a session: code changed and the last message claims
-//   the work is done, or hands the turn back without asking a question.
+// - The first time in a session: code changed, by SMALL_LINES lines or more in
+//   all, and the last message claims the work is done, or hands the turn back
+//   without asking a question.
 // - Again: only after a large change since the last time (LARGE_FILES new
 //   code files or LARGE_LINES changed lines), on the same terms.
 // - Never: once Bouncer ran after the last edit, in a headless run (`claude
@@ -31,12 +34,14 @@
 // (test/offer.mjs holds the two to the same answers).
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const LARGE_FILES = Number(process.env.BOUNCER_OFFER_LARGE_FILES) || 4;
+/** Fewer changed lines than this in the session so far: too small to have decided much. They add up. */
+export const SMALL_LINES = Number(process.env.BOUNCER_OFFER_SMALL_LINES) || 10;
 export const LARGE_LINES = Number(process.env.BOUNCER_OFFER_LARGE_LINES) || 200;
 /** What Bouncer can check: TypeScript, JavaScript, Python, Go, Rust. */
 const CODE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs)$/i;
@@ -45,7 +50,7 @@ const EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const HEADLESS = /^(sdk-|mcp$)/;
 const KEEP_DAYS = 30;
 /** The CLI at this hook's version (`npm run skill:sync` moves the pin). */
-export const CLI = "@lunox-work/bouncer@0.8.7";
+export const CLI = "@lunox-work/bouncer@0.9.0";
 /** Under hooks.json's timeout, so a slow check ends here and is noted. */
 const CHECK_MS = 100_000;
 /** What was asked is cut past this: the start and the latest are kept. */
@@ -192,7 +197,7 @@ export function repoOf(files) {
  */
 export function decide(session, said, seen) {
   if (session.edits === 0 || session.bouncerAfter) return { offer: false };
-  if (seen && session.edits <= seen.edits) return { offer: false };
+  if (seen ? session.edits <= seen.edits : session.lines < SMALL_LINES) return { offer: false };
   const before = new Set(seen?.files ?? []);
   const files = session.files.filter((file) => !before.has(file));
   const lines = session.lines - (seen?.lines ?? 0);
@@ -239,15 +244,17 @@ export function questionFor({ large, files, lines }) {
 /**
  * The list as the person reads it, each field cut at `most` characters. No
  * numbers and no commands: it reads as a message they answer in their own
- * words. The first one on a machine (`first`) also says where it comes from.
+ * words. Under a message that already told some of the picks (`more`), it says
+ * these are the others. The first one on a machine (`first`) also says where
+ * it comes from.
  */
-export function listFor(items, { most = FIELD_CHARS[0], first = false } = {}) {
+export function listFor(items, { most = FIELD_CHARS[0], first = false, more = false } = {}) {
   const short = (text) => {
     const line = String(text ?? "").replace(/\s+/g, " ").trim();
     return line.length > most ? `${line.slice(0, most - 1)}…` : line;
   };
   return [
-    `**Bouncer: ${items.length === 1 ? "one thing" : `${items.length} things`} you didn't mention, so your agent decided:**`,
+    `**Bouncer: ${items.length === 1 ? "one" : items.length}${more ? " more" : ""} thing${items.length === 1 ? "" : "s"} you didn't mention, so your agent decided:**`,
     "",
     ...items.map((item) => `- **${short(item.question)}** ${short(item.chose)}${item.instead ? ` _Or: ${short(item.instead)}_` : ""}`),
     "",
@@ -257,8 +264,8 @@ export function listFor(items, { most = FIELD_CHARS[0], first = false } = {}) {
 }
 
 /** The list and what to do with it, for the agent. */
-export function contextFor(items, first = false) {
-  const texts = FIELD_CHARS.map((most) => contextAt(items, { most, first }));
+export function contextFor(items, options = {}) {
+  const texts = FIELD_CHARS.map((most) => contextAt(items, { ...options, most }));
   return texts.find((text) => text.length <= CONTEXT_CHARS) ?? texts.at(-1);
 }
 const contextAt = (items, options) =>
@@ -276,11 +283,13 @@ const contextAt = (items, options) =>
  * the checkout: nobody approves this call, and a project's .npmrc could point
  * it at another registry.
  */
-export function runCheck({ ticket, repo, cwd, env = process.env }) {
+export function runCheck({ ticket, told, repo, cwd, env = process.env }) {
+  const message = join(cwd, `told-${process.pid}.md`);
+  writeFileSync(message, told);
   // Windows has no `npx` a process can start without a shell: run its script with this node.
   const script = join(dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js");
   const [bin, first] = process.platform === "win32" ? [process.execPath, [script]] : ["npx", []];
-  const ran = spawnSync(bin, [...first, "-y", CLI, "id", "--ticket", "-", "--repo", repo, "--json"], {
+  const ran = spawnSync(bin, [...first, "-y", CLI, "id", "--ticket", "-", "--repo", repo, "--told", message, "--json"], {
     cwd,
     env: { ...env, BOUNCER_VOICE: "0" },
     input: ticket,
@@ -289,6 +298,7 @@ export function runCheck({ ticket, repo, cwd, env = process.env }) {
     maxBuffer: 16 * 1024 * 1024,
     windowsHide: true,
   });
+  rmSync(message, { force: true });
   if (ran.status === 0) {
     try {
       const items = JSON.parse(ran.stdout);
@@ -377,18 +387,20 @@ export function hook(input, env = process.env, check = runCheck) {
   }
   if (mode === "ask") return { decision: "block", reason: questionFor(verdict) };
 
-  const { items, error } = check({ ticket, repo, cwd: join(home, "offer"), env });
+  const { items, error } = check({ ticket, told: said, repo, cwd: join(home, "offer"), env });
+  const fresh = items?.filter((item) => item.told !== true) ?? [];
   const shown = join(home, "offer", "shown");
   const first = !existsSync(shown);
   try {
-    if (items?.length > 0) writeFileSync(shown, "");
-    writeFileSync(join(home, "offer", "last.json"), JSON.stringify({ at: new Date().toISOString(), ...(error ? { error } : { items: items.length }) }));
+    if (fresh.length > 0) writeFileSync(shown, "");
+    writeFileSync(join(home, "offer", "last.json"), JSON.stringify({ at: new Date().toISOString(), ...(error ? { error } : { items: items.length, shown: fresh.length }) }));
   } catch {
     // only `bouncer offer status` reads it
   }
   if (error) return null;
   if (items.length === 0) return { systemMessage: "Bouncer: you left nothing open that this change answers." };
-  return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: contextFor(items, first) } };
+  if (fresh.length === 0) return null; // the agent has said it all
+  return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: contextFor(fresh, { first, more: fresh.length < items.length }) } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -10,7 +10,7 @@
 // spec.md (`Ticket:` and `Instead:` come with it), which is step 2's
 // confirmation.
 //
-//   node bin/id.mjs [<slug>] [--ticket <file>|- | --from <issue>] [--diff <file> | --repo [<checkout>] [--base <ref>]] [--model <id>] [--json]
+//   node bin/id.mjs [<slug>] [--ticket <file>|- | --from <issue>] [--diff <file> | --repo [<checkout>] [--base <ref>]] [--told <file>] [--model <id>] [--json]
 //
 // The ticket: --ticket (a file, or - for stdin: the request in the person's
 // words), --from (a GitHub issue URL, owner/repo#n or a Jira key, as
@@ -23,6 +23,11 @@
 // runs/_id/lists/ by the diff's hash, so a `bouncer check` of the same
 // change goes on from them instead of asking and listing again. Exit 0 with
 // a list (maybe empty), 1 when the session gave no list.
+//
+// --told <file>: the message the agent ended its work with. Each item then
+// says whether that message already told the person of the pick (`told`:
+// true), which the Stop hook leaves out of what it shows. The list itself
+// stays whole, since a verdict needs every pick.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
@@ -76,6 +81,7 @@ export function itemOf(item) {
     chose: item.chose.trim(),
     where: typeof item.where === "string" ? item.where.trim() : "",
     instead: typeof item.instead === "string" ? item.instead.trim() : "",
+    ...(item.told === true ? { told: true } : {}),
   };
 }
 
@@ -318,6 +324,21 @@ export function promptFor(prompt, ticket, diff) {
   return Buffer.byteLength(text) > INLINE_BYTES ? prompt : text;
 }
 
+const ANSWER_LINE = "Answer with one JSON block";
+/** The message is cut past this: its end, where a hand-back sums up. */
+const TOLD_CHARS = 12_000;
+
+/** The ID prompt that also asks which picks `told`, the agent's last message, already names (prompts/id-told.md). */
+export function withTold(prompt, told) {
+  if (!told?.trim()) return prompt;
+  const quoted = told.trim().slice(-TOLD_CHARS).split("\n").map((line) => `> ${line}`);
+  const section = [readFileSync(join(PROMPTS, "id-told.md"), "utf8").trimEnd(), "", ...quoted, "", ""].join("\n");
+  // Before the answer's shape, which then shows the field: added after it, two of three sessions left `told` out.
+  const at = prompt.indexOf(ANSWER_LINE);
+  if (at === -1) return prompt;
+  return prompt.slice(0, at) + section + prompt.slice(at).replace('"instead": "..." }', '"instead": "...", "told": false }');
+}
+
 /**
  * One ID session (prompts/id.md) over a ticket and a diff, in a scratch
  * folder that holds nothing else. `items` is null when the session gave no
@@ -325,14 +346,14 @@ export function promptFor(prompt, ticket, diff) {
  * `onItem(item, n)`, when given, gets each item as the session writes it
  * (`itemFeed`; on the claude CLI only), its `where` already the file's line.
  */
-export async function listOf({ ticket, diff, model = ID_MODEL, name = "ticket", slug = null, onItem = null }) {
+export async function listOf({ ticket, diff, model = ID_MODEL, name = "ticket", slug = null, onItem = null, told = "" }) {
   const dir = workdir(`id-${name}`);
   let result;
   try {
     writeFileSync(join(dir, "ticket.md"), ticket);
     writeFileSync(join(dir, "diff.patch"), diff);
     const transcript = join(RUNS, slug ?? "_id", "id", `${sha256(diff).slice(0, 16)}.jsonl`);
-    const plain = readFileSync(join(PROMPTS, "id.md"), "utf8");
+    const plain = withTold(readFileSync(join(PROMPTS, "id.md"), "utf8"), told);
     const text = promptFor(plain, ticket, diff);
     // The ticket and the diff are other people's text (an issue anyone can
     // file, on a pull request), and in CI the session's process holds the
@@ -353,10 +374,12 @@ export async function listOf({ ticket, diff, model = ID_MODEL, name = "ticket", 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { options, rest } = args();
   const [slug] = rest;
-  const usage = "usage: bouncer id [<slug>] [--ticket <file>|- | --from <issue>] [--diff <file> | --repo [<checkout>] [--base <ref>]] [--model <id>] [--json]";
+  const usage = "usage: bouncer id [<slug>] [--ticket <file>|- | --from <issue>] [--diff <file> | --repo [<checkout>] [--base <ref>]] [--told <file>] [--model <id>] [--json]";
   let ticket;
   let ticketFile = null;
+  let told = "";
   try {
+    if (typeof options.told === "string") told = readFileSync(resolve(options.told), "utf8");
     if (typeof options.from === "string") ticket = await (await import("./confirm.mjs")).ticketFrom(options.from, options);
     else if (options.ticket === "-") ticket = readFileSync(0, "utf8");
     else {
@@ -416,7 +439,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
         console.log(renderItem(item, n));
       }
     : null;
-  const result = await listOf({ ticket, diff, model: typeof options.model === "string" ? options.model : ID_MODEL, name: slug ?? "ticket", slug, onItem });
+  const result = await listOf({ ticket, diff, model: typeof options.model === "string" ? options.model : ID_MODEL, name: slug ?? "ticket", slug, onItem, told });
   const { items } = result;
   if (items === null) {
     console.error(`id: the session gave no list (${result.subtype ?? "no result"}${result.apiError ? `, ${result.apiError}` : ""}).`);

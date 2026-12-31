@@ -7,7 +7,7 @@ import { delimiter, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { claimsOf as doorClaims } from "../bin/door-rules.mjs";
-import { asks, claimsOf, CLI as PIN, contextFor, decide, digest, hook, LARGE_FILES, LARGE_LINES, listFor, modeOf, repoOf, ticketOf } from "../hooks/offer-on-done.mjs";
+import { asks, claimsOf, CLI as PIN, contextFor, decide, digest, hook, LARGE_FILES, LARGE_LINES, listFor, modeOf, repoOf, SMALL_LINES, ticketOf } from "../hooks/offer-on-done.mjs";
 
 const HOOK = fileURLToPath(new URL("../hooks/offer-on-done.mjs", import.meta.url));
 const CLI = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
@@ -55,13 +55,14 @@ try {
   console.log("ok - digest counts code edits, subagents included, and bouncer runs after them");
 
   // decide: at least once, again only after a large change.
-  const small = { files: ["/w/a.ts"], lines: 5, edits: 1, bouncerAfter: false };
+  const small = { files: ["/w/a.ts"], lines: SMALL_LINES, edits: 1, bouncerAfter: false };
   assert.equal(decide(small, "Done. All tests pass.", null).offer, true, "first offer on a done claim");
   assert.equal(decide(small, "Updated the regex to accept spaces.", null).offer, true, "first offer on a plain hand-back");
   assert.equal(decide(small, "Done. Want me to commit?", null).offer, true, "a claim then a question still offers");
   assert.equal(decide(small, "Which rounding do you want, up or half-even?", null).offer, false, "a question mid-task waits");
   assert.equal(decide({ ...small, bouncerAfter: true }, "Done.", null).offer, false);
   assert.equal(decide({ ...small, edits: 0, files: [] }, "Done.", null).offer, false);
+  assert.equal(decide({ ...small, lines: SMALL_LINES - 1 }, "Done.", null).offer, false, "a tiny change decides little");
   const seen = { edits: 1, lines: 5, files: ["/w/a.ts"], offers: 1 };
   assert.equal(decide(small, "Done.", seen).offer, false, "nothing new since the offer");
   assert.equal(decide({ ...small, edits: 2, lines: 20 }, "Done.", seen).offer, false, "a small change after an offer waits");
@@ -119,7 +120,7 @@ try {
   const home = join(dir, "home");
   const env = { BOUNCER_HOME: home, CLAUDE_CONFIG_DIR: join(dir, "claude"), CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" };
   const transcript = join(dir, "s1.jsonl");
-  writeFileSync(transcript, [user("add a parser"), edit(join(one, "src/parse.ts"), 3), say("Done. All tests pass.")].join("\n"));
+  writeFileSync(transcript, [user("add a parser"), edit(join(one, "src/parse.ts"), 3), say("Tiny so far. Done."), user("and the rest of it"), edit(join(one, "src/parse.ts"), 12), say("Done. All tests pass.")].join("\n"));
   const input = { session_id: "s1", transcript_path: transcript };
   const calls = [];
   let answer = { items };
@@ -129,13 +130,14 @@ try {
   // auto, the default: the hook runs the check, and the agent gets the finished list.
   assert.equal(first.decision, undefined, "no block, which Claude Code shows as a hook error");
   assert.equal(first.hookSpecificOutput.hookEventName, "Stop");
-  assert.equal(first.hookSpecificOutput.additionalContext, contextFor(items, true));
-  assert.match(contextFor(items, true), /comes by itself after code changes/, "the first on a machine says so");
+  assert.equal(first.hookSpecificOutput.additionalContext, contextFor(items, { first: true }));
+  assert.match(contextFor(items, { first: true }), /comes by itself after code changes/, "the first on a machine says so");
   assert.ok(!/comes by itself/.test(contextFor(items)));
   assert.match(contextFor(items), /^bouncer-verify, the list: .*word for word/);
   assert.ok(!/Not tonight|You're in/.test(contextFor(items)), "no voice in what the agent is handed");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].ticket, "add a parser");
+  assert.equal(calls[0].ticket, "add a parser\n\nand the rest of it");
+  assert.equal(calls[0].told, "Done. All tests pass.", "the last message only, which is what the person has just read");
   assert.equal(calls[0].repo, one);
   assert.equal(calls[0].cwd, join(home, "offer"), "npx never runs in the checkout");
   assert.equal(run1({ stop_hook_active: true }), null, "never twice in a turn");
@@ -144,11 +146,20 @@ try {
   const lots = Array.from({ length: LARGE_FILES }, (_, i) => write(join(one, `src/m${i}.ts`), 50));
   writeFileSync(transcript, [readFileSync(transcript, "utf8"), user("now the rest"), ...lots, say("All done, refactor finished.")].join("\n"));
   assert.equal(run1()?.hookSpecificOutput.additionalContext, contextFor(items), "again after a large change");
-  assert.equal(calls[1].ticket, "add a parser\n\nnow the rest");
+  assert.equal(calls[1].ticket, "add a parser\n\nand the rest of it\n\nnow the rest");
   const state = () => JSON.parse(readFileSync(join(home, "offer", "sessions.json"), "utf8"));
   assert.equal(state().s1.offers, 2);
   assert.equal(state().s1.mode, "auto");
   assert.equal(run1({ session_id: "s2" }, { ...env, BOUNCER_OFFER: "off" }), null, "BOUNCER_OFFER=off");
+  // What the agent's message already told is left out, and nothing is shown when that was all of it.
+  answer = { items: [{ ...items[0], told: true }, items[1]] };
+  const others = run1({ session_id: "s2f" }).hookSpecificOutput.additionalContext;
+  assert.equal(others, contextFor([items[1]], { more: true }));
+  assert.match(others, /one more thing you didn't mention/);
+  assert.ok(!/zero duration/.test(others));
+  answer = { items: items.map((item) => ({ ...item, told: true })) };
+  assert.equal(run1({ session_id: "s2g" }), null, "the agent has said it all");
+  assert.deepEqual([2, 0], (({ items: all, shown }) => [all, shown])(JSON.parse(readFileSync(join(home, "offer", "last.json"), "utf8"))));
   // Nothing open: one line and no model turn. A failure: silence, noted, and not tried again.
   answer = { items: [] };
   assert.deepEqual(Object.keys(run1({ session_id: "s2c" })), ["systemMessage"]);
@@ -161,7 +172,7 @@ try {
   answer = { items };
   // Edits outside any checkout: nothing to read, nothing recorded.
   const loose = join(dir, "loose.jsonl");
-  writeFileSync(loose, [user("add a parser"), edit("/nowhere/parse.ts", 3), say("Done.")].join("\n"));
+  writeFileSync(loose, [user("add a parser"), edit("/nowhere/parse.ts", 30), say("Done.")].join("\n"));
   assert.equal(run1({ session_id: "s2e", transcript_path: loose }), null);
   assert.equal(calls.length, tried);
   assert.equal(state().s2e, undefined);
@@ -202,13 +213,16 @@ try {
       chmodSync(join(bin, "npx"), 0o755);
     };
     const got = join(dir, "got.json");
-    npx(`require("fs").writeFileSync(${JSON.stringify(got)}, JSON.stringify({ argv: process.argv.slice(2), ticket: require("fs").readFileSync(0, "utf8") })); console.log(${JSON.stringify(JSON.stringify(items))});`);
+    npx(`require("fs").writeFileSync(${JSON.stringify(got)}, JSON.stringify({ argv: process.argv.slice(2), told: require("fs").readFileSync(process.argv[process.argv.indexOf("--told") + 1], "utf8"), ticket: require("fs").readFileSync(0, "utf8") })); console.log(${JSON.stringify(JSON.stringify(items))});`);
     const ran = run(JSON.stringify({ session_id: "s7", transcript_path: transcript }));
     assert.equal(ran.status, 0, ran.stderr);
     assert.equal(JSON.parse(ran.stdout).hookSpecificOutput.additionalContext, contextFor(items));
     const given = JSON.parse(readFileSync(got, "utf8"));
-    assert.deepEqual(given.argv, ["-y", PIN, "id", "--ticket", "-", "--repo", one, "--json"]);
-    assert.equal(given.ticket, "add a parser\n\nnow the rest");
+    const at = given.argv.indexOf("--told") + 1;
+    assert.deepEqual(given.argv, ["-y", PIN, "id", "--ticket", "-", "--repo", one, "--told", given.argv[at], "--json"]);
+    assert.equal(given.told, "All done, refactor finished.");
+    assert.ok(!existsSync(given.argv[at]), "the message is not kept");
+    assert.equal(given.ticket, "add a parser\n\nand the rest of it\n\nnow the rest");
     for (const [id, body, why] of [["s7b", 'console.error("first\\nnot signed in"); process.exit(1);', /^not signed in$/], ["s7c", 'console.log("hello");', /no list/]]) {
       npx(body);
       const failed = run(JSON.stringify({ session_id: id, transcript_path: transcript }));

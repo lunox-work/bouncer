@@ -40,6 +40,15 @@ hook settings, over twenty commands and a 13 KB skill. VibeWise
 - **A check that fails says nothing** and is not tried again until the next
   large change. `bouncer offer status` says what went wrong last.
 - **An empty list costs no model turn:** one line from the hook.
+- **What the agent already said is left out.** In both trial runs its own
+  message named several picks and the list repeated them below. The ID session
+  gets that message (`bouncer id --told`) and marks each pick it plainly names;
+  when unsure it doesn't. Checked by hand on three small tasks (Sonnet 5.5,
+  2026-12-31, five lists): the 26 picks it marked were all in the message, one
+  of them loosely; with the message "Done." it marked 0 of 32. The hook hides the marked ones. The kept list stays
+  whole for a verdict, and nothing is ranked.
+- **Under 10 changed lines in a session, no list yet.** On 160 local sessions
+  the hook would have fired in, 32 first did below that. Small changes add up.
 - **npx runs from Bouncer's own folder,** not the checkout: no one approves
   this call, and a project's `.npmrc` could point it at another registry.
 - **The plugin stays `bouncer-verify`:** the Claude plugin directory holds
