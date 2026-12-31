@@ -4,7 +4,7 @@ Your coding agent says it's done. He checks. Lists every decision your agent mad
 
 ## Skills
 
-- **bouncer**: Use when an agent says it's done or that the tests pass and the person doubts it: "check my agent's work", "is this really done", "bounce this", "I don't trust its green tests", "did it game the tests". Also for grading a contractor's, candidate's or agent's submission against a spec or ticket, and for tests an agent can't see for a ticket, or to set up its ID comment on every pull request (`bouncer ci init`), and when a Stop hook message starts `bouncer-verify, check on done`. Bouncer turns the ticket into a spec the person confirms, a public suite for the implementing agent and a calibrated hidden suite he keeps, then judges the work: passed, overfit, incomplete, regressed or refused. One module (TypeScript, Python, Go, Rust), a command, an HTTP service or one package of a TypeScript or Python repository. Not for writing ordinary unit tests, raising coverage, fixing a failing test, or a code, style or security review by eye.
+- **bouncer**: Use when an agent says it's done or that the tests pass and the person doubts it: "is this really done", "are you sure this is right", "check my agent's work", "I don't trust its green tests", "did it game the tests"; when a message starts `bouncer-verify,`; and when they want Bouncer's lists stopped or back. Lists what the agent decided without asking, then, if wanted, gives a verdict from hidden tests the agent never saw: passed, overfit, incomplete, regressed or refused. Also for grading a contractor's, candidate's or agent's submission against a spec or ticket, for tests an agent can't see for a ticket, and to put the list on every pull request (`bouncer ci init`). One module (TypeScript, Python, Go, Rust), a command, an HTTP service or one package of a TypeScript or Python repository. Not for writing ordinary unit tests, raising coverage, fixing a failing test, or a code, style or security review by eye.
 
 ## Examples
 
@@ -36,10 +36,10 @@ The plugin bundles no MCP server: installing it asks for no sign-in, and its ski
 
 ## Check on done
 
-One Stop hook: when a session that changed code hands the turn back, the agent runs Bouncer's ID check, once, and
-again after a large change: one model session on the person's own account, about $0.06. The hook runs nothing itself,
-reads only the session's transcripts on the machine and sends nothing. Asked first: `bouncer offer ask`. Off:
-`bouncer offer off`, or `BOUNCER_OFFER=off`.
+One Stop hook: when a session that changed code hands the turn back, it runs Bouncer's ID check through npx, once, and
+again after a large change: one model session on the person's own account, about $0.06. It is
+given the person's own messages in the session and the change in the checkout, and the agent shows the list. Off:
+`bouncer off`, or `BOUNCER_OFFER=off`. Asked first: `bouncer offer ask`.
 
 ## Links
 
@@ -56,11 +56,12 @@ reads only the session's transcripts on the machine and sends nothing. Asked fir
   platform commands below themselves.
 - **Check on done (the plugin's one hook):** when a session hands the turn
   back, it reads that session's transcripts on the machine to count code
-  edits and keeps what it fired on in `~/.bouncer/offer/sessions.json`. The
-  hook itself runs no model and sends nothing. By default it has the agent
-  run `bouncer id`, which sends the person's request and the change to the
-  model backend on their own account (next item), about $0.06 each time;
-  `bouncer offer ask` has the agent ask first, `bouncer offer off` stops it.
+  edits, and keeps what it fired on in `~/.bouncer/offer/`. When code
+  changed, it runs `bouncer id` through npx, without asking: that sends the
+  person's messages in the session, their answers to its questions and the
+  change in the checkout to the model backend on their own account (next
+  item), about $0.06 each time, and nowhere else. `bouncer off` stops it;
+  `bouncer offer ask` has the agent ask first.
 - **Sent off the machine:** the spec, the ticket it came from and the code
   being judged go to the model backend the person chooses, on their own
   account: a Claude Code session, the Codex CLI, or the Anthropic API with
