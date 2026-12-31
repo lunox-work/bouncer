@@ -118,7 +118,8 @@ keywords, no setup.
 > **You:** empty should be 0. now add it to the timer page
 
 In Claude Code the list comes by itself when your agent hands back code, and
-again after a large change. Each takes about 12 seconds and $0.06. Answer it,
+again after a large change. It skips tiny changes, and anything your agent
+already told you. Each takes about 12 seconds and $0.06. Answer it,
 or ignore it and carry on. Don't want it? Tell your agent to stop it. In other
 agents, ask what you'd ask anyway: _"is this really done?"_
 

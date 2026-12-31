@@ -42,7 +42,8 @@ guessed.
   the person's words), an issue (`--from`), else `specs/<slug>/ticket.md`.
   With no `--base` it reads the change `check` would: the working tree
   against HEAD, or everything since the fork from the default branch when
-  the work is committed, which it says. Run on its own it needs no spec and
+  the work is committed, which it says. `--told <file>`, the agent's last
+  message, marks each pick that message already names. Run on its own it needs no spec and
   no fit, and keeps the ticket and the list for a `check` of the same change.
 - `bouncer on`, `bouncer off`, `bouncer offer [auto | ask | status]`: check on
   done, a Claude Code Stop hook (`hooks/offer-on-done.mjs`). When a session
@@ -62,7 +63,9 @@ guessed.
   In mode `ask` the hook runs nothing and the agent asks whether to run
   `bouncer id` or `bouncer check`. The mode is `BOUNCER_OFFER` (`auto`, `ask`
   or `off`), else `~/.bouncer/offer/mode`, which `auto` and `ask` write.
-  It fires once in a session, then again only after a large change since (4
+  A pick the agent's last message already names is not shown again (`--told`,
+  above). It fires once in a session, when 10 lines or more have changed in it
+  (`BOUNCER_OFFER_SMALL_LINES`), then again only after a large change since (4
   new code files or 200 changed lines, `BOUNCER_OFFER_LARGE_FILES`,
   `BOUNCER_OFFER_LARGE_LINES`). It counts edits in the session's transcript
   and its subagents', reads the claim with the door's patterns, stands down
