@@ -6,11 +6,13 @@
 //
 // - What was asked: the person's own messages and answers, from the
 //   session's transcript. Never the agent's words.
-// - What they were told: the agent's last message. A pick it already names
-//   is left out of the list.
+// - What they were told: what the agent wrote since their last message. A
+//   pick it already names is counted but not listed.
 // - What changed: the checkout the agent edited, as `bouncer id` reads it.
-// - The check: `npx @lunox-work/bouncer@<this version> id --json`, one model
-//   session on the person's own account, about $0.06 and 12 seconds. A check
+// - The check: `npx @lunox-work/bouncer@<this version> id --json` (from a copy
+//   made by `bouncer on`, the newest version, which then updates the copy;
+//   bin/hook-copy.mjs), one model
+//   session on the person's own account, about $0.06 and 20 seconds. A check
 //   that fails says nothing (`bouncer offer status` does).
 //
 // The mode is BOUNCER_OFFER, else BOUNCER_HOME/offer/mode, else "auto":
@@ -57,7 +59,7 @@ const CHECK_MS = 100_000;
 const TICKET_CHARS = 40_000;
 /** Claude Code cuts a hook's text at 10,000 characters: a list past that gets shorter fields. */
 const CONTEXT_CHARS = 9_900;
-const FIELD_CHARS = [600, 300, 150];
+const FIELD_CHARS = [400, 200, 90];
 
 // --- what the final message claims (bin/door-rules.mjs, copied) -------------
 const NEGATED =
@@ -241,42 +243,50 @@ export function questionFor({ large, files, lines }) {
   ].join("\n");
 }
 
+const oneLine = (text, most) => {
+  const line = String(text ?? "").replace(/\s+/g, " ").trim();
+  return line.length > most ? `${line.slice(0, most - 1)}…` : line;
+};
+const untold = (items) => items.filter((item) => item.told !== true);
+
 /**
- * The list as the person reads it, each field cut at `most` characters. No
- * numbers and no commands: it reads as a message they answer in their own
- * words. Under a message that already told some of the picks (`more`), it says
- * these are the others. The first one on a machine (`first`) also says where
- * it comes from.
+ * The list as the person reads it: what the agent did not tell them, a line
+ * each. No numbers and no commands, so there is nothing to learn: they answer
+ * in their own words. The first one on a machine (`first`) also says where it
+ * comes from.
  */
-export function listFor(items, { most = FIELD_CHARS[0], first = false, more = false } = {}) {
-  const short = (text) => {
-    const line = String(text ?? "").replace(/\s+/g, " ").trim();
-    return line.length > most ? `${line.slice(0, most - 1)}…` : line;
-  };
+export function listFor(items, { first = false } = {}) {
+  const rest = untold(items);
   return [
-    `**Bouncer: ${items.length === 1 ? "one" : items.length}${more ? " more" : ""} thing${items.length === 1 ? "" : "s"} you didn't mention, so your agent decided:**`,
+    `**Bouncer: ${rest.length === 1 ? "one thing" : `${rest.length} things`} your agent didn't tell you:**`,
     "",
-    ...items.map((item) => `- **${short(item.question)}** ${short(item.chose)}${item.instead ? ` _Or: ${short(item.instead)}_` : ""}`),
+    ...rest.map((item) => `- ${oneLine(item.short || item.chose, 160)}`),
     "",
-    "Want any of these different? Just say so.",
-    ...(first ? ["", "_This comes by itself after code changes, for about $0.06 each. If you'd rather not have it, tell your agent._"] : []),
+    "Want to change any? Just say so.",
+    ...(first ? ["", "_You'll see this when your agent changes code. It costs about 6 cents each time. Don't want it? Tell your agent._"] : []),
   ].join("\n");
 }
 
-/** The list and what to do with it, for the agent. */
-export function contextFor(items, options = {}) {
-  const texts = FIELD_CHARS.map((most) => contextAt(items, { ...options, most }));
+/** The list and what to do with it, for the agent, which also gets what is behind each line. */
+export function contextFor(items, { first = false, cli = CLI } = {}) {
+  const at = (most) =>
+    [
+      "bouncer-verify, the list: Bouncer has read this change against the person's own words. They have not seen the list yet: show them everything under the line word for word, add nothing, and stop.",
+      "They are choices the agent made, not bugs. Never rank them, drop one or say which is wrong, and change no code until they answer.",
+      "They answer as they would any message, or carry on with something else: change what they say, and leave what they don't mention. Never ask them to use a number, a keyword or a command.",
+      `If they want these lists to stop, run \`npx -y ${cli} off\` (\`on\` brings them back). If they want proof the work is right, follow the bouncer skill, or without it \`npx -y ${cli} check --help\`; say first that it takes 10-25 minutes and about $1-7.`,
+      "Behind each line, for you:",
+      ...untold(items).map((item) => `- ${oneLine(item.question, most)} Now: ${oneLine(item.chose, most)}${item.where ? ` (${oneLine(item.where, 80)})` : ""}${item.instead ? ` Usual alternative: ${oneLine(item.instead, most)}` : ""}`),
+      "---",
+      listFor(items, { first }),
+    ].join("\n");
+  const texts = FIELD_CHARS.map(at);
   return texts.find((text) => text.length <= CONTEXT_CHARS) ?? texts.at(-1);
 }
-const contextAt = (items, options) =>
-  [
-    "bouncer-verify, the list: Bouncer has read this change against the person's own words. They have not seen the list yet: show them everything under the line word for word, add nothing, and stop.",
-    "They are questions, not bugs. Never rank them, drop one or say which pick is wrong, and change no code until they answer.",
-    "They answer as they would any message, or carry on with something else: change what they say, and leave what they don't mention. Never ask them to use a number, a keyword or a command. If they want the lists to stop, or want proof the work is right, follow the bouncer skill.",
-    `Where each pick is, for you: ${items.map((item, i) => `${i + 1} ${String(item.where || "-").slice(0, 80)}`).join("; ")}.`,
-    "---",
-    listFor(items, options),
-  ].join("\n");
+
+/** Which CLI to run: the plugin's own version, or from a copy (`bouncer on`), which no update reaches, the newest. */
+const isCopy = (env) => !env.CLAUDE_PLUGIN_ROOT;
+const cliFor = (env) => (isCopy(env) ? CLI.replace(/@[^@]+$/, "@latest") : CLI);
 
 /**
  * Runs the ID check: `{ items }`, or `{ error }`. npx runs in `cwd`, never in
@@ -289,9 +299,9 @@ export function runCheck({ ticket, told, repo, cwd, env = process.env }) {
   // Windows has no `npx` a process can start without a shell: run its script with this node.
   const script = join(dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js");
   const [bin, first] = process.platform === "win32" ? [process.execPath, [script]] : ["npx", []];
-  const ran = spawnSync(bin, [...first, "-y", CLI, "id", "--ticket", "-", "--repo", repo, "--told", message, "--json"], {
+  const ran = spawnSync(bin, [...first, "-y", cliFor(env), "id", "--ticket", "-", "--repo", repo, "--told", message, "--short", "--json"], {
     cwd,
-    env: { ...env, BOUNCER_VOICE: "0" },
+    env: { ...env, BOUNCER_VOICE: "0", ...(isCopy(env) ? { BOUNCER_HOOK_COPY: "1" } : {}) },
     input: ticket,
     encoding: "utf8",
     timeout: CHECK_MS,
@@ -387,7 +397,7 @@ export function hook(input, env = process.env, check = runCheck) {
   }
   if (mode === "ask") return { decision: "block", reason: questionFor(verdict) };
 
-  const { items, error } = check({ ticket, told: said, repo, cwd: join(home, "offer"), env });
+  const { items, error } = check({ ticket, told: session.last.includes(said.trim()) ? session.last : `${session.last}\n\n${said}`, repo, cwd: join(home, "offer"), env });
   const fresh = items?.filter((item) => item.told !== true) ?? [];
   const shown = join(home, "offer", "shown");
   const first = !existsSync(shown);
@@ -398,9 +408,9 @@ export function hook(input, env = process.env, check = runCheck) {
     // only `bouncer offer status` reads it
   }
   if (error) return null;
-  if (items.length === 0) return { systemMessage: "Bouncer: you left nothing open that this change answers." };
+  if (items.length === 0) return { systemMessage: "Bouncer: nothing to add this time." };
   if (fresh.length === 0) return null; // the agent has said it all
-  return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: contextFor(fresh, { first, more: fresh.length < items.length }) } };
+  return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: contextFor(items, { first, cli: cliFor(env) }) } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

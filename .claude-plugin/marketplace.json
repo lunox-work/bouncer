@@ -5,7 +5,7 @@
     "url": "https://github.com/lunox-work"
   },
   "metadata": {
-    "description": "Your coding agent says it's done. He checks. Lists every decision your agent made without asking you, then checks the work with tests it never saw. Local only: no MCP server and no sign-in."
+    "description": "AI writes the code. You get the final say. Lists the choices your coding agent made and didn't mention. When you need proof, it checks the work with tests your agent never saw. Local only: no MCP server and no sign-in."
   },
   "plugins": [
     {
@@ -16,7 +16,7 @@
         "path": "bouncer-verify",
         "ref": "claude-plugin"
       },
-      "description": "Your coding agent says it's done. He checks. Lists every decision your agent made without asking you, then checks the work with tests it never saw. Local only: no MCP server and no sign-in.",
+      "description": "AI writes the code. You get the final say. Lists the choices your coding agent made and didn't mention. When you need proof, it checks the work with tests your agent never saw. Local only: no MCP server and no sign-in.",
       "version": "0.9.0",
       "category": "testing",
       "license": "MIT"

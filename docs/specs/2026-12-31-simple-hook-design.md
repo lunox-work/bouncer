@@ -1,6 +1,8 @@
 # The hook does the check
 
 Status: built on 2026-12-31.
+Since then: [one thing](2026-12-31-one-thing-design.md) made each item one short
+line, and gave the check what the agent wrote since the last message.
 
 ## Why
 

@@ -420,7 +420,7 @@ function pluginReadme(plugin, rev) {
   if (show(rev, "hooks/hooks.json") !== null) {
     lines.push("## Check on done", "", "One Stop hook: when a session that changed code hands the turn back, it runs Bouncer's ID check through npx, once, and");
     lines.push("again after a large change: one model session on the person's own account, about $0.06. It is");
-    lines.push("given the person's own messages in the session and the change in the checkout, and the agent shows the list. Off:");
+    lines.push("given the person's own messages in the session, what the agent wrote since the last of them and the change in the checkout, and the agent shows the list. Off:");
     lines.push("`bouncer off`, or `BOUNCER_OFFER=off`. Asked first: `bouncer offer ask`.", "");
   }
   // Links before Data: the directory takes the first privacy link in the README as the plugin's policy.

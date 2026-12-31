@@ -1,6 +1,6 @@
 ## message.md
 
-The message the implementer ended its work with, which the person has read.
+What the implementer wrote to the person about this work, which they have read.
 Add `told` to each item: `true` only when this message says what was picked
 for that question, plainly enough that the person now knows it. A hint, a
 claim that a case "is handled", or a neighbouring pick is `false`. When unsure,

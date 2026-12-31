@@ -6,10 +6,13 @@
   back, it reads that session's transcripts on the machine to count code
   edits, and keeps what it fired on in `~/.bouncer/offer/`. When code
   changed, it runs `bouncer id` through npx, without asking: that sends the
-  person's messages in the session, their answers to its questions, the
-  agent's last message and the change in the checkout to the model backend on their own account (next
-  item), about $0.06 each time, and nowhere else. `bouncer off` stops it;
-  `bouncer offer ask` has the agent ask first.
+  person's messages in the session, their answers to its questions, what the
+  agent wrote since their last message and the change in the checkout to the
+  model backend on their own account (next item), about $0.06 each time, and
+  nowhere else. Turned on with `bouncer on` instead of the plugin, the hook
+  runs the newest version on npm and updates its own copy in
+  `~/.bouncer/offer/`. `bouncer off` stops it; `bouncer offer ask` has the
+  agent ask first.
 - **Sent off the machine:** the spec, the ticket it came from and the code
   being judged go to the model backend the person chooses, on their own
   account: a Claude Code session, the Codex CLI, or the Anthropic API with

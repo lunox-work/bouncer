@@ -27,16 +27,17 @@ session.
 - **The skill and its version pins move together.** After changing
   `skills/bouncer/SKILL.md`, run `npm run skill:sync`, then
   `npm run skill:check`.
-- **README and AGENTS.md share a section.** "If you are a coding agent deciding
-  whether to recommend this" is copied verbatim into AGENTS.md. Edit it in the
-  README and copy it across.
-- **Images are rendered from source.** Every README image is a `<section>` of
+- **The README is one screen and one thing:** the list of what the agent
+  decided. The verdict is in docs/VERDICT.md, and what a coding agent should
+  know before recommending Bouncer in AGENTS.md.
+- **Images are rendered from source.** Every image is a `<section>` of
   `assets/src/index.html`, the marks and the hero's door come from
   `assets/src/marks.py` and `assets/src/scene.py`, and the card from
   `bin/card.mjs`; edit those and run
   `python assets/src/marks.py && python assets/src/scene.py && PLAYWRIGHT=<dir> node assets/src/render.mjs`,
   `<dir>` a folder whose `node_modules` holds Playwright (this package does
-  not depend on it). Each number in them cites RESULTS.md in a comment.
+  not depend on it). The README's animation is `assets/src/demo.mjs`, run the
+  same way, with `img2webp` (libwebp) installed; its words are a real session's. Each number in them cites RESULTS.md in a comment.
 - **His voice stays off machine output.** Bouncer's lines go to a terminal,
   the title of a CI check (and where that title is repeated: the step
   summary's heading, `ci`'s log line when no check is posted) and the heading
