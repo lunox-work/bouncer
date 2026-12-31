@@ -17,7 +17,7 @@ description: >-
   by eye.
 license: MIT
 compatibility: >-
-  Node ^20.19 or 22+. Runs the @lunox-work/bouncer@0.9.0 CLI through npx, which starts
+  Node ^20.19 or 22+. Runs the @lunox-work/bouncer@0.10.0 CLI through npx, which starts
   Claude Code, Codex or Anthropic API sessions and installs its test toolchain
   under ~/.bouncer/ once (network).
 ---
@@ -36,7 +36,7 @@ an item's number, so never teach them one: work out what they want and do it.
 - **They want the lists stopped, or back:** `bouncer offer off`, `bouncer
   offer on`.
 
-`bouncer <command>` here means `npx -y @lunox-work/bouncer@0.9.0 <command>
+`bouncer <command>` here means `npx -y @lunox-work/bouncer@0.10.0 <command>
 --voice`, the version this skill was written for. Nothing to install: npm
 fetches it once (about 1 MB). In a clone of bouncer itself, `node bin/cli.mjs`.
 It is local and needs no sign-in.

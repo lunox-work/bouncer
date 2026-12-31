@@ -1,7 +1,7 @@
 {
   "name": "bouncer-verify",
   "displayName": "bouncer verify",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "AI writes the code. You get the final say. Lists the choices your coding agent made and didn't mention. When you need proof, it checks the work with tests your agent never saw. Local only: no MCP server and no sign-in.",
   "author": {
     "name": "Lunox",
