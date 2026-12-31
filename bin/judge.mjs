@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Judges any src/ against a calibrated spec the way bin/grade.mjs judges a
-// blind run (SKILL.md, step 5): the src/ alone, copied onto fresh trees,
+// blind run (verdict-steps.md, step 5): the src/ alone, copied onto fresh trees,
 // the public suite on one and the hidden suite on another. Prints the
 // verdict, the counts and the spec scenarios the failing hidden tests are
 // keyed to, which name nothing the spec does not. Writes nothing but the

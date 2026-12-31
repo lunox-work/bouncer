@@ -355,7 +355,10 @@ try {
         (r) => ({ code: 0, ...r }),
         (e) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr }),
       );
-    const help = await cli(["help"], {});
+    const short = await cli(["help"], {});
+    assert.match(short.stderr, /id +what your request never said/);
+    assert.match(short.stderr, /bouncer help --all/);
+    const help = await cli(["help", "--all"], {});
     assert.match(help.stderr, /login +sign in to the Lunox platform/);
     assert.match(help.stderr, /whoami/);
     assert.match(help.stderr, /logout/);

@@ -44,30 +44,37 @@ guessed.
   against HEAD, or everything since the fork from the default branch when
   the work is committed, which it says. Run on its own it needs no spec and
   no fit, and keeps the ticket and the list for a `check` of the same change.
-- `bouncer offer [on | auto | ask | off | status]`: check on done, a Claude
-  Code Stop hook (`hooks/offer-on-done.mjs`) that itself runs no model and
-  nothing of bouncer's. When a session that changed TypeScript, JavaScript,
-  Python, Go or Rust hands the turn back with a claim that it is done, or
-  without a question, it holds the stop once and hands the agent a message.
-  In mode `auto`, the default, the agent runs `bouncer id` then and there,
-  unasked (about $0.06 and 12 s on the person's model account), and shows the
-  list. In mode `ask` it asks whether to run `bouncer id` or `bouncer check`.
-  The mode is `BOUNCER_OFFER` (`auto`, `ask` or `off`), else
-  `~/.bouncer/offer/mode`, which `auto` and `ask` write. The first time in a
-  session it needs no more than that, so a session that changes code gets at
-  least one check; after that, only a
-  large change since the last offer (4 new code files or 200 changed lines,
-  `BOUNCER_OFFER_LARGE_FILES`, `BOUNCER_OFFER_LARGE_LINES`). It counts edits
-  in the session's transcript and its subagents', reads the claim with the
-  door's patterns, stands down once Bouncer ran after the last edit and in
-  headless runs (`claude -p`, the Agent SDK) nobody attends, and keeps what it
-  offered in `~/.bouncer/offer/sessions.json` (30 days). The plugin turns it
-  on; installed another way, `on` copies the hook to `~/.bouncer/offer/` and
-  adds a Stop hook to Claude Code's user settings, keeping the rest of the
-  file. The skill runs `on` itself the first time it is used, when `status`
-  says the hook is not installed (never after an `off`). `off` writes `~/.bouncer/offer/off`, which both stand down for, and
-  removes the settings hook; `BOUNCER_OFFER=off` turns it off for one shell.
-  How often people say yes is not measured: there is no telemetry.
+- `bouncer on`, `bouncer off`, `bouncer offer [auto | ask | status]`: check on
+  done, a Claude Code Stop hook (`hooks/offer-on-done.mjs`). When a session
+  that changed TypeScript, JavaScript, Python, Go or Rust hands the turn back
+  with a claim that it is done, or without a question, the hook runs `bouncer
+  id` itself, with no permission prompt (about $0.06 and 12 s on the person's
+  model account), and hands the agent the finished list to show. The ticket is
+  the person's own messages in the session and their answers to the agent's
+  questions, past 40,000 characters the start and the latest; what the agent
+  wrote is never in it, so a plan they approved with a "yes" is not either.
+  The change is the one in the checkout most of the edited files are in. npx
+  runs in `~/.bouncer/offer/`, not in the checkout, whose `.npmrc` could name
+  another registry. A check that fails, or takes over 100 s, says nothing in
+  the session; `status` gives the last failure. An empty list is one line.
+  The list has no numbers and no commands, and the person answers it in their
+  own words; the first on a machine says how to stop it (`~/.bouncer/offer/shown`).
+  In mode `ask` the hook runs nothing and the agent asks whether to run
+  `bouncer id` or `bouncer check`. The mode is `BOUNCER_OFFER` (`auto`, `ask`
+  or `off`), else `~/.bouncer/offer/mode`, which `auto` and `ask` write.
+  It fires once in a session, then again only after a large change since (4
+  new code files or 200 changed lines, `BOUNCER_OFFER_LARGE_FILES`,
+  `BOUNCER_OFFER_LARGE_LINES`). It counts edits in the session's transcript
+  and its subagents', reads the claim with the door's patterns, stands down
+  once Bouncer ran after the last edit and in headless runs (`claude -p`, the
+  Agent SDK) nobody attends, and keeps what it fired on in
+  `~/.bouncer/offer/sessions.json` (30 days). The plugin turns it on;
+  installed another way, `on` copies the hook to `~/.bouncer/offer/` and adds
+  a Stop hook to Claude Code's user settings, keeping the rest of the file.
+  The skill runs `on` itself the first time it is used, when `status` says the
+  hook is not installed or an older copy (never after an `off`). `off` writes
+  `~/.bouncer/offer/off`, which both stand down for, and removes the settings
+  hook; `BOUNCER_OFFER=off` turns it off for one shell.
 - `bouncer check [--from <issue> | --ticket <file>] [--base <ref>] [--package <dir>] [--seam <file>[,<file>]] [--slug <slug>] [--new] [--accept-open] [--card <file.svg>] [--no-door]`:
   the whole after-the-fact flow in one command. Door, base and package from
   the change, fit, the ID check, a drafted `spec.md` with each pick as a
@@ -279,7 +286,7 @@ workdir (`bin/backends.mjs`). Windows has no such sandbox: there the file tools'
 deny rules still hold, but a session's shell is held only by the transcript
 audit, which reports any attempt to read the hidden suite. Run sessions under
 WSL2 for an enforced sandbox; judging and handouts need none.
-[SKILL.md](../skills/bouncer/SKILL.md) has the steps as the skill runs them.
+[verdict-steps.md](../skills/bouncer/references/verdict-steps.md) has the steps as the skill runs them.
 
 ## Install in full
 
@@ -301,8 +308,8 @@ In Claude Code, the repository is also a plugin marketplace:
 
 The plugin has no MCP server and asks for no sign-in. It adds one Stop hook,
 check on done ([above](#before-any-spec-the-door-and-the-id-check)): the ID
-check runs whenever a session that changed code hands back; `bouncer offer
-ask` asks first, `bouncer offer off` stops it. Installed with the skills CLI,
+check runs whenever a session that changed code hands back; `bouncer off`
+stops it. Installed with the skills CLI,
 the skill adds the same hook the first time it runs. Lunox's hosted
 platform ([below](#sign-in-to-the-lunox-platform-optional)) is reached only
 through the CLI, when you sign in.
@@ -592,7 +599,7 @@ run cited diff lines).
 <summary>Every file and folder, in the repository and in <code>~/.bouncer/</code></summary>
 
 ```
-skills/             bouncer/ (SKILL.md and references/: the steps it runs, after the fact in check.md)
+skills/             bouncer/ (SKILL.md, one page, and references/: a verdict's steps in verdict-steps.md, after the fact in check.md)
 .claude-plugin/     the Claude Code marketplace and its plugin: bouncer-verify (local, no MCP server)
 hooks/              offer-on-done.mjs, the plugin's Stop hook, and hooks.json, which Claude Code loads from the plugin
 scripts/skill.mjs   check the skill, sync its version pins, pack it as a zip
@@ -607,7 +614,7 @@ bin/hash.mjs        the commitment hash of a spec folder or a file map, reading 
 bin/cli.mjs         `bouncer <command>`: runs bin/<command>.mjs; `where`; `evidence <name>`
 bin/door.mjs        what a finished session shows, no model (carveout gate when installed); reports, never blocks
 bin/door-rules.mjs  the door's rules over a session's events, pure
-bin/offer.mjs       check on done: on, auto, ask, off, status; on without the plugin adds the hook to Claude Code's user settings
+bin/offer.mjs       check on done: on, auto, ask, off, status (`bouncer on`, `bouncer off`); on without the plugin adds the hook to Claude Code's user settings
 bin/id.mjs          what the ticket never said and what the diff picked (prompts/id.md, one session)
 bin/id-comment.mjs  the ID check on a pull request: one comment, edited in place, never a check
 bin/ci-init.mjs     `bouncer ci init`: writes the id-comment caller and sets its secret through gh
@@ -669,8 +676,8 @@ assets/src/         the README images and the social preview: index.html, render
   results.jsonl     one line per graded run
   template/<hash>/  template/ with its dependencies, installed on first use
   toolchains/       python-<hash>/ (with .venv), go-<hash>/, rust-<hash>/, built on first use
-  offer/            sessions.json (what check on done fired on, 30 days), mode (auto or ask), off (bouncer offer off),
-                    offer-on-done.mjs (bouncer offer on, without the plugin)
+  offer/            sessions.json (what check on done fired on, 30 days), mode (auto or ask), last.json (the last check), shown (a list was shown here before), off (bouncer off),
+                    offer-on-done.mjs (bouncer on, without the plugin)
 
 ~/.lunox/credentials  platform tokens after `login`, per platform URL and CLI (shared with carveout; LUNOX_CREDENTIALS)
 ```

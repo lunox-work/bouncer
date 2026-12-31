@@ -6,7 +6,8 @@
 // (default ~/.bouncer/, lib.mjs `HOME`); `where` prints them.
 //
 //   bouncer <command> [args...] [--voice]
-//   bouncer where | help | --version
+//   bouncer where | help [--all] | --version
+//   bouncer on | off       short for `bouncer offer on | off`
 //
 // --voice (anywhere; or BOUNCER_VOICE=1) asks for his lines where no
 // terminal is, as `Bouncer: <line>` on stderr for a coding agent to relay
@@ -25,7 +26,7 @@ const COMMANDS = {
   repo: "point a spec at a package: seam, allowed paths, base tree, baseline",
   check: "the agent says it's done: door, fit, the ID check, a drafted spec for the person to confirm, then prepare and judge the working tree",
   door: "what the agent's session shows before any spec, no model: tests skipped or never run, TODOs; reports, never blocks",
-  offer: "check on done: when a Claude Code session that changed code hands back, the agent runs the ID check (auto, the default) or asks first (ask); on | auto | ask | off | status",
+  offer: "check on done: when a Claude Code session that changed code hands back, its hook runs the ID check (auto, the default) or the agent asks first (ask); on | auto | ask | off | status",
   id: "what the ticket never said and what the agent's diff picked: questions to confirm (one session)",
   "id-comment": "the ID check on a pull request: its linked issue and diff, as one comment edited in place; never a check",
   confirm: "a spec's decisions in context; record a confirmation (--by); --from <issue>, --export",
@@ -57,6 +58,8 @@ const voice = argv.includes("--voice");
 let [command, ...rest] = argv.filter((arg) => arg !== "--voice");
 // `bouncer ci init`: its own script (bin/ci-init.mjs), not an argument of `ci`.
 if (command === "ci" && rest[0] === "init") [command, rest] = ["ci-init", rest.slice(1)];
+// `bouncer on | off`: the list that comes by itself.
+if (command === "on" || command === "off") [command, rest] = ["offer", [command, ...rest]];
 const env = { ...process.env, ...(voice ? { BOUNCER_VOICE: "1" } : {}), BOUNCER_STARTED: process.env.BOUNCER_STARTED || String(Date.now()) };
 if (command === "--version" || command === "-v") {
   console.log(JSON.parse(readFileSync(join(BIN, "..", "package.json"), "utf8")).version);
@@ -82,6 +85,23 @@ if (command === "evidence") {
   process.exit(name === undefined ? 0 : 1);
 }
 if (!Object.hasOwn(COMMANDS, command ?? "") && command !== "ci-init") {
+  // What a person needs, unless they ask for everything or typed something unknown.
+  if ((command === undefined || command === "help" || command === "--help") && !rest.includes("--all")) {
+    console.error(
+      [
+        "usage: bouncer <command>",
+        "",
+        "  id         what your request never said, and what your agent picked (about $0.06, 12 seconds)",
+        "  check      a verdict from tests your agent never saw (about $1-7, 10-25 minutes)",
+        "  on | off   the list by itself, whenever Claude Code hands back code",
+        "  ci init    the list on every pull request",
+        "",
+        "In your agent you need none of these: prompt as always, or ask \"is this really done?\".",
+        "Every command: bouncer help --all. One command: bouncer <command> --help.",
+      ].join("\n"),
+    );
+    process.exit(0);
+  }
   const width = Math.max(...[...Object.keys(COMMANDS), "where", "evidence"].map((key) => key.length));
   console.error(
     [

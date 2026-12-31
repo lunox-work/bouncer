@@ -1,36 +1,39 @@
 #!/usr/bin/env node
 // Check on done: a Claude Code Stop hook. When a session that changed code
-// hands the turn back, it holds the stop once and has the agent check the
-// work with Bouncer. The hook itself runs nothing, reads only the session's
-// transcripts on this machine and sends nothing anywhere; what it hands the
-// agent depends on the mode:
+// hands the turn back, it runs Bouncer's ID check on the change and hands
+// the agent the finished list to show. The person learns nothing new: they
+// prompt as always, and answer the list, or not, in their own words.
 //
-// - "auto" (the default): run `bouncer id` now, unasked, and show the person
-//   the list. About $0.06 and 12 seconds of the person's model account.
-// - "ask": ask the person one question first (id, check or not now).
+// - What was asked: the person's own messages and answers, from the
+//   session's transcript. Never the agent's words.
+// - What changed: the checkout the agent edited, as `bouncer id` reads it.
+// - The check: `npx @lunox-work/bouncer@<this version> id --json`, one model
+//   session on the person's own account, about $0.06 and 12 seconds. A check
+//   that fails says nothing (`bouncer offer status` does).
 //
-// The mode is BOUNCER_OFFER (auto, ask or off), else BOUNCER_HOME/offer/mode
-// (`bouncer offer auto|ask`), else auto.
+// The mode is BOUNCER_OFFER, else BOUNCER_HOME/offer/mode, else "auto":
+// "auto" as above, "ask" (the agent asks one question first and the hook
+// runs nothing) or "off".
 //
 // When it fires, at most once per turn (`stop_hook_active`):
 // - The first time in a session: code changed and the last message claims
-//   the work is done, or hands the turn back without asking a question. So a
-//   session that changes code gets at least one offer.
-// - Again: only after a large change since the last offer (LARGE_FILES new
+//   the work is done, or hands the turn back without asking a question.
+// - Again: only after a large change since the last time (LARGE_FILES new
 //   code files or LARGE_LINES changed lines), on the same terms.
 // - Never: once Bouncer ran after the last edit, in a headless run (`claude
 //   -p`, the Agent SDK) nobody attends, or when turned off.
 //
-// The plugin bouncer-verify runs it from hooks/hooks.json. Without the plugin,
-// `bouncer offer on` copies it under BOUNCER_HOME and adds it to Claude Code's
-// user settings (the skill does that on its first use). Off: `bouncer offer
-// off` (BOUNCER_HOME/offer/off), or BOUNCER_OFFER=off. Self-contained on purpose: the plugin carries hooks/
-// and skills/, not the CLI. The claim patterns are bin/door-rules.mjs's
+// The plugin bouncer-verify runs it from hooks/hooks.json. Without the
+// plugin, `bouncer on` copies it under BOUNCER_HOME and adds it to Claude
+// Code's user settings (the skill does that on its first use). `bouncer off`
+// stops both. Self-contained on purpose: the plugin carries hooks/ and
+// skills/, not the CLI. The claim patterns are bin/door-rules.mjs's
 // (test/offer.mjs holds the two to the same answers).
 
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const LARGE_FILES = Number(process.env.BOUNCER_OFFER_LARGE_FILES) || 4;
@@ -41,6 +44,15 @@ const EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 /** Headless entry points: `claude -p` and the Agent SDK. The desktop app, the CLI and the IDEs are attended. */
 const HEADLESS = /^(sdk-|mcp$)/;
 const KEEP_DAYS = 30;
+/** The CLI at this hook's version (`npm run skill:sync` moves the pin). */
+export const CLI = "@lunox-work/bouncer@0.8.7";
+/** Under hooks.json's timeout, so a slow check ends here and is noted. */
+const CHECK_MS = 100_000;
+/** What was asked is cut past this: the start and the latest are kept. */
+const TICKET_CHARS = 40_000;
+/** Claude Code cuts a hook's text at 10,000 characters: a list past that gets shorter fields. */
+const CONTEXT_CHARS = 9_900;
+const FIELD_CHARS = [600, 300, 150];
 
 // --- what the final message claims (bin/door-rules.mjs, copied) -------------
 const NEGATED =
@@ -138,6 +150,41 @@ export function digest(main, subagents = []) {
   return { files: [...files], lines, edits, bouncerAfter, last: last.trim() };
 }
 
+/** What the app puts beside a person's words in the same message. */
+const NOT_THEIRS = /<(system-reminder|browser_instruction|ide_\w+|task-notification|local-command-[\w-]+|command-message|command-name)\b[^>]*>[\s\S]*?<\/\1>/g;
+
+/** What the person asked for, in their own words: their messages, and their answers to the agent's questions. */
+export function ticketOf(main) {
+  const said = [];
+  for (const entry of entries(main)) {
+    if (entry.type !== "user" || entry.isMeta || entry.isSidechain || entry.isCompactSummary) continue;
+    if (entry.origin?.kind && entry.origin.kind !== "human") continue;
+    const answers = entry.toolUseResult?.answers;
+    if (answers && typeof answers === "object") for (const [question, answer] of Object.entries(answers)) said.push(`Asked: ${question}\nAnswered: ${answer}`);
+    const content = entry.message?.content;
+    const texts = typeof content === "string" ? [content] : Array.isArray(content) ? content.filter((c) => c.type === "text").map((c) => c.text) : [];
+    for (const text of texts) {
+      const words = String(text).replace(NOT_THEIRS, "").replace(/<\/?command-args>/g, "").trim();
+      if (words && !words.startsWith("[Request interrupted")) said.push(words);
+    }
+  }
+  const all = said.join("\n\n");
+  if (all.length <= TICKET_CHARS) return all;
+  const head = TICKET_CHARS / 5;
+  return `${all.slice(0, head)}\n\n[...]\n\n${all.slice(head - TICKET_CHARS)}`;
+}
+
+/** The checkout most of the edited files are in, or null. */
+export function repoOf(files) {
+  const count = new Map();
+  for (const file of files) {
+    let dir = dirname(file);
+    while (!existsSync(join(dir, ".git")) && dirname(dir) !== dir) dir = dirname(dir);
+    if (existsSync(join(dir, ".git"))) count.set(dir, (count.get(dir) ?? 0) + 1);
+  }
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 /**
  * Whether to offer now. `seen` is what this session was offered at (null
  * before its first offer); returns `{ offer, large, files, lines }` with the
@@ -172,21 +219,11 @@ export function modeOf(env, home) {
   return MODES.includes(saved) ? saved : "auto";
 }
 
-/** The text the agent is handed: what to run or ask, and how. Facts only, no voice. */
-export function reasonFor({ large, files, lines }, mode = "auto") {
+/** In "ask" mode, the one question the agent is handed. */
+export function questionFor({ large, files, lines }) {
   const names = files.map((file) => file.split(/[\\/]/).pop());
   const shown = names.slice(0, 4).join(", ") + (names.length > 4 ? ` and ${names.length - 4} more` : "");
   const size = `${files.length} code file${files.length === 1 ? "" : "s"}, about ${lines} changed line${lines === 1 ? "" : "s"}`;
-  if (mode === "auto")
-    return [
-      `bouncer-verify, check on done: this session changed ${size} (${shown})${large ? ", a large change" : ""}.`,
-      "Your last message has reached the person. Now run Bouncer's ID check on this change, without asking first: the person turned it on to run whenever you hand back code.",
-      "- Run `bouncer id --ticket - --voice` in the checkout, the way the bouncer skill runs the CLI (else `npx -y @lunox-work/bouncer id --ticket - --voice`), with their request on stdin: what they asked you for, quoted as they wrote it, follow-ups included. Never your summary of what you built.",
-      "- When it prints him at the club's door (a block of text art: his figure in a door frame), show that block unchanged in a code block first. Then his `Bouncer:` lines word for word, then the list as printed, all of it. Questions, not bugs: never rank them or say which pick is wrong.",
-      `- Then stop. Mention once that a verdict from tests you never saw is \`bouncer check\`, about $1–7 and 10–25 minutes, and run it only if they ask.${large ? " Worth it for a change this size." : ""}`,
-      "If the work is outside what Bouncer checks (rendered UI, network calls, a change across packages, a language other than TypeScript, Python, Go or Rust), say so in one line instead of running it.",
-      "To be asked first next time: `bouncer offer ask`. To stop these checks: `bouncer offer off`.",
-    ].join("\n");
   return [
     `bouncer-verify, offer on done: this session changed ${size} (${shown})${large ? ", a large change" : ""}.`,
     "Your last message has reached the person. Now ask them one question, nothing else: whether to check this work with Bouncer, tests you never saw.",
@@ -197,6 +234,72 @@ export function reasonFor({ large, files, lines }, mode = "auto") {
     "If the work is outside what Bouncer checks (rendered UI, network calls, a change across packages, a language other than TypeScript, Python, Go or Rust), say so in the question.",
     "If they want no more of these offers, run `bouncer offer off`.",
   ].join("\n");
+}
+
+/**
+ * The list as the person reads it, each field cut at `most` characters. No
+ * numbers and no commands: it reads as a message they answer in their own
+ * words. The first one on a machine (`first`) also says where it comes from.
+ */
+export function listFor(items, { most = FIELD_CHARS[0], first = false } = {}) {
+  const short = (text) => {
+    const line = String(text ?? "").replace(/\s+/g, " ").trim();
+    return line.length > most ? `${line.slice(0, most - 1)}…` : line;
+  };
+  return [
+    `**Bouncer: ${items.length === 1 ? "one thing" : `${items.length} things`} you didn't mention, so your agent decided:**`,
+    "",
+    ...items.map((item) => `- **${short(item.question)}** ${short(item.chose)}${item.instead ? ` _Or: ${short(item.instead)}_` : ""}`),
+    "",
+    "Want any of these different? Just say so.",
+    ...(first ? ["", "_This comes by itself after code changes, for about $0.06 each. If you'd rather not have it, tell your agent._"] : []),
+  ].join("\n");
+}
+
+/** The list and what to do with it, for the agent. */
+export function contextFor(items, first = false) {
+  const texts = FIELD_CHARS.map((most) => contextAt(items, { most, first }));
+  return texts.find((text) => text.length <= CONTEXT_CHARS) ?? texts.at(-1);
+}
+const contextAt = (items, options) =>
+  [
+    "bouncer-verify, the list: Bouncer has read this change against the person's own words. They have not seen the list yet: show them everything under the line word for word, add nothing, and stop.",
+    "They are questions, not bugs. Never rank them, drop one or say which pick is wrong, and change no code until they answer.",
+    "They answer as they would any message, or carry on with something else: change what they say, and leave what they don't mention. Never ask them to use a number, a keyword or a command. If they want the lists to stop, or want proof the work is right, follow the bouncer skill.",
+    `Where each pick is, for you: ${items.map((item, i) => `${i + 1} ${String(item.where || "-").slice(0, 80)}`).join("; ")}.`,
+    "---",
+    listFor(items, options),
+  ].join("\n");
+
+/**
+ * Runs the ID check: `{ items }`, or `{ error }`. npx runs in `cwd`, never in
+ * the checkout: nobody approves this call, and a project's .npmrc could point
+ * it at another registry.
+ */
+export function runCheck({ ticket, repo, cwd, env = process.env }) {
+  // Windows has no `npx` a process can start without a shell: run its script with this node.
+  const script = join(dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js");
+  const [bin, first] = process.platform === "win32" ? [process.execPath, [script]] : ["npx", []];
+  const ran = spawnSync(bin, [...first, "-y", CLI, "id", "--ticket", "-", "--repo", repo, "--json"], {
+    cwd,
+    env: { ...env, BOUNCER_VOICE: "0" },
+    input: ticket,
+    encoding: "utf8",
+    timeout: CHECK_MS,
+    maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
+  });
+  if (ran.status === 0) {
+    try {
+      const items = JSON.parse(ran.stdout);
+      if (Array.isArray(items)) return { items: items.filter((item) => item?.question && item?.chose) };
+    } catch {
+      // reported below
+    }
+    return { error: "the ID check printed no list" };
+  }
+  if (ran.error?.code === "ETIMEDOUT") return { error: `the ID check took over ${CHECK_MS / 1000} seconds` };
+  return { error: ran.error?.message ?? ((ran.stderr ?? "").trim().split("\n").pop() || `the ID check exited ${ran.status}`) };
 }
 
 // --- the hook ---------------------------------------------------------------
@@ -231,19 +334,22 @@ function subagentTranscripts(transcript) {
     });
 }
 
-/** Runs the hook on its stdin: prints `{ decision: "block", reason }` to offer, nothing otherwise. */
-export function hook(input, env = process.env) {
+/** The hook on its stdin: what Claude Code is to be told, or null for nothing. `check` runs the ID check. */
+export function hook(input, env = process.env, check = runCheck) {
   if (input.stop_hook_active) return null;
   const home = bouncerHome(env);
   const mode = modeOf(env, home);
   if (mode === "off") return null;
-  if (env.CLAUDE_CODE_SESSION_ATTENDED !== "1" && HEADLESS.test(env.CLAUDE_CODE_ENTRYPOINT ?? "")) return null;
+  // A `claude -p` started from an attended session keeps that session's entry point, but says "0" itself.
+  const attended = env.CLAUDE_CODE_SESSION_ATTENDED;
+  if (attended === "0" || (attended !== "1" && HEADLESS.test(env.CLAUDE_CODE_ENTRYPOINT ?? ""))) return null;
   if (!env.CLAUDE_PLUGIN_ROOT && pluginEnabled(env)) return null;
   if (existsSync(join(home, "offer", "off"))) return null;
   const transcript = input.transcript_path;
   if (typeof transcript !== "string" || !existsSync(transcript)) return null;
 
-  const session = digest(readFileSync(transcript, "utf8"), subagentTranscripts(transcript));
+  const main = readFileSync(transcript, "utf8");
+  const session = digest(main, subagentTranscripts(transcript));
   const said = typeof input.last_assistant_message === "string" && input.last_assistant_message.trim() ? input.last_assistant_message : session.last;
   const statePath = join(home, "offer", "sessions.json");
   let state = {};
@@ -256,6 +362,9 @@ export function hook(input, env = process.env) {
   const seen = state[key] ?? null;
   const verdict = decide(session, said, seen);
   if (!verdict.offer) return null;
+  const ticket = mode === "auto" ? ticketOf(main) : "";
+  const repo = mode === "auto" ? repoOf(session.files) : null;
+  if (mode === "auto" && (ticket === "" || repo === null)) return null;
 
   const now = Date.now();
   for (const [id, item] of Object.entries(state)) if (now - (item.at ?? 0) > KEEP_DAYS * 86_400_000) delete state[id];
@@ -264,9 +373,22 @@ export function hook(input, env = process.env) {
     mkdirSync(join(home, "offer"), { recursive: true });
     writeFileSync(statePath, JSON.stringify(state));
   } catch {
-    return null; // without a record it would offer on every turn
+    return null; // without a record it would check on every turn
   }
-  return { decision: "block", reason: reasonFor(verdict, mode) };
+  if (mode === "ask") return { decision: "block", reason: questionFor(verdict) };
+
+  const { items, error } = check({ ticket, repo, cwd: join(home, "offer"), env });
+  const shown = join(home, "offer", "shown");
+  const first = !existsSync(shown);
+  try {
+    if (items?.length > 0) writeFileSync(shown, "");
+    writeFileSync(join(home, "offer", "last.json"), JSON.stringify({ at: new Date().toISOString(), ...(error ? { error } : { items: items.length }) }));
+  } catch {
+    // only `bouncer offer status` reads it
+  }
+  if (error) return null;
+  if (items.length === 0) return { systemMessage: "Bouncer: you left nothing open that this change answers." };
+  return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: contextFor(items, first) } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -1,13 +1,13 @@
 // Check on done (hooks/offer-on-done.mjs, bin/offer.mjs) on made-up
 // sessions: no model, no network, a temp BOUNCER_HOME and settings file.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { claimsOf as doorClaims } from "../bin/door-rules.mjs";
-import { asks, claimsOf, decide, digest, hook, LARGE_FILES, LARGE_LINES, modeOf } from "../hooks/offer-on-done.mjs";
+import { asks, claimsOf, CLI as PIN, contextFor, decide, digest, hook, LARGE_FILES, LARGE_LINES, listFor, modeOf, repoOf, ticketOf } from "../hooks/offer-on-done.mjs";
 
 const HOOK = fileURLToPath(new URL("../hooks/offer-on-done.mjs", import.meta.url));
 const CLI = fileURLToPath(new URL("../bin/cli.mjs", import.meta.url));
@@ -73,34 +73,100 @@ try {
   assert.equal(decide({ ...small, edits: 3, lines: 5 + LARGE_LINES }, "Refactor finished.", seen).offer, true, "again after a large change in lines");
   console.log("ok - decide offers at least once, and again after a large change");
 
+  // ticketOf: the person's own words and answers, nothing the agent or the app wrote.
+  const asked0 = JSON.stringify({ type: "user", toolUseResult: { answers: { "Round up or down?": "down" } }, message: { content: [{ type: "tool_result", content: "Your questions have been answered" }] } });
+  const ticket = ticketOf(
+    [
+      line("user", [{ type: "text", text: "<ide_opened_file>src/a.ts</ide_opened_file>" }, { type: "text", text: "add a parser\n<system-reminder>be brief</system-reminder>" }], { origin: { kind: "human" } }),
+      say("I'll treat zero as an error."),
+      asked0,
+      user("<command-message>fix</command-message><command-name>/fix</command-name><command-args>the empty case</command-args>"),
+      line("user", "Stop hook feedback: check it", { isMeta: true }),
+      line("user", "a summary of it all", { isCompactSummary: true }),
+      line("user", "from a subagent", { isSidechain: true }),
+      line("user", "a task ended", { origin: { kind: "task-notification" } }),
+      user("[Request interrupted by user]"),
+      user("hours too"),
+    ].join("\n"),
+  );
+  assert.equal(ticket, "add a parser\n\nAsked: Round up or down?\nAnswered: down\n\nthe empty case\n\nhours too");
+  const long = ticketOf([user(`FIRST ${"x".repeat(60_000)}`), user("LAST")].join("\n"));
+  assert.ok(long.startsWith("FIRST") && long.endsWith("LAST") && long.length < 40_100, "a long session keeps its start and its latest");
+  // repoOf: where most of the edits are, a deleted folder included, a worktree's .git file too.
+  const [one, two] = ["one", "two"].map((name) => join(dir, name));
+  mkdirSync(join(one, ".git"), { recursive: true });
+  mkdirSync(two);
+  writeFileSync(join(two, ".git"), "gitdir: elsewhere");
+  assert.equal(repoOf([join(one, "a.ts"), join(two, "src", "gone", "b.ts"), join(two, "c.ts")]), two);
+  // The list: nothing to learn, and short enough for Claude Code to pass whole.
+  const items = [
+    { question: "What is a zero duration?", ticket: "silent", chose: "Returns 0.", where: "src/parse.ts:4", instead: "Throw." },
+    { question: "Are signs allowed?", ticket: "silent", chose: "Rejects them.", where: "", instead: "" },
+  ];
+  const list = listFor(items);
+  assert.equal(
+    list,
+    "**Bouncer: 2 things you didn't mention, so your agent decided:**\n\n- **What is a zero duration?** Returns 0. _Or: Throw._\n- **Are signs allowed?** Rejects them.\n\nWant any of these different? Just say so.",
+  );
+  assert.ok(!/^\s*\d+[.)]|`|\bbouncer (id|check|off)\b/im.test(listFor(items, { first: true })), "no numbers, no commands");
+  assert.match(listFor(items.slice(0, 1)), /one thing you didn't mention/);
+  assert.match(contextFor(items), /1 src\/parse\.ts:4; 2 -\./, "the agent gets the places the person is not shown");
+  const full = Array.from({ length: 12 }, () => ({ question: "q".repeat(900), chose: "c".repeat(900), where: "w".repeat(900), instead: "i".repeat(900) }));
+  assert.ok(contextFor(full).length < 10_000, "twelve overlong items still reach the agent whole");
+  console.log("ok - the ticket is the person's own words, and the list reads as a message");
+
   // The hook end to end: its state, once per batch, the guards.
   const home = join(dir, "home");
   const env = { BOUNCER_HOME: home, CLAUDE_CONFIG_DIR: join(dir, "claude"), CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" };
   const transcript = join(dir, "s1.jsonl");
-  writeFileSync(transcript, [user("add a parser"), edit("/w/src/parse.ts", 3), say("Done. All tests pass.")].join("\n"));
+  writeFileSync(transcript, [user("add a parser"), edit(join(one, "src/parse.ts"), 3), say("Done. All tests pass.")].join("\n"));
   const input = { session_id: "s1", transcript_path: transcript };
-  const first = hook(input, env);
-  assert.equal(first?.decision, "block");
-  // auto, the default: run the ID check now, unasked.
-  assert.match(first.reason, /^bouncer-verify, check on done: this session changed 1 code file, about 3 changed lines \(parse\.ts\)\./);
-  assert.match(first.reason, /without asking first/);
-  assert.match(first.reason, /`bouncer id --ticket - --voice`.*quoted as they wrote it/);
-  assert.match(first.reason, /\$1–7 and 10–25 minutes/, "the cost the CLI itself prints in a repository");
-  assert.match(first.reason, /`bouncer offer ask`.*`bouncer offer off`/);
-  assert.ok(!/AskUserQuestion/.test(first.reason), "auto asks nothing");
-  assert.match(first.reason, /club's door.*code block/, "his door art goes to the person as printed");
-  assert.ok(!/Not tonight|You're in/.test(first.reason), "no voice in what the agent is handed");
-  assert.equal(hook({ ...input, stop_hook_active: true }, env), null, "never twice in a turn");
-  assert.equal(hook(input, env), null, "once per batch of edits");
-  const lots = Array.from({ length: LARGE_FILES }, (_, i) => write(`/w/src/m${i}.ts`, 50));
+  const calls = [];
+  let answer = { items };
+  const check = (given) => (calls.push(given), answer);
+  const run1 = (more, e = env) => hook({ ...input, ...more }, e, check);
+  const first = run1();
+  // auto, the default: the hook runs the check, and the agent gets the finished list.
+  assert.equal(first.decision, undefined, "no block, which Claude Code shows as a hook error");
+  assert.equal(first.hookSpecificOutput.hookEventName, "Stop");
+  assert.equal(first.hookSpecificOutput.additionalContext, contextFor(items, true));
+  assert.match(contextFor(items, true), /comes by itself after code changes/, "the first on a machine says so");
+  assert.ok(!/comes by itself/.test(contextFor(items)));
+  assert.match(contextFor(items), /^bouncer-verify, the list: .*word for word/);
+  assert.ok(!/Not tonight|You're in/.test(contextFor(items)), "no voice in what the agent is handed");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].ticket, "add a parser");
+  assert.equal(calls[0].repo, one);
+  assert.equal(calls[0].cwd, join(home, "offer"), "npx never runs in the checkout");
+  assert.equal(run1({ stop_hook_active: true }), null, "never twice in a turn");
+  assert.equal(run1(), null, "once per batch of edits");
+  assert.equal(calls.length, 1);
+  const lots = Array.from({ length: LARGE_FILES }, (_, i) => write(join(one, `src/m${i}.ts`), 50));
   writeFileSync(transcript, [readFileSync(transcript, "utf8"), user("now the rest"), ...lots, say("All done, refactor finished.")].join("\n"));
-  const again = hook(input, env);
-  assert.match(again?.reason ?? "", /a large change/, "again after a large change");
-  assert.equal(JSON.parse(readFileSync(join(home, "offer", "sessions.json"), "utf8")).s1.offers, 2);
-  assert.equal(JSON.parse(readFileSync(join(home, "offer", "sessions.json"), "utf8")).s1.mode, "auto");
-  assert.equal(hook({ ...input, session_id: "s2" }, { ...env, BOUNCER_OFFER: "off" }), null, "BOUNCER_OFFER=off");
+  assert.equal(run1()?.hookSpecificOutput.additionalContext, contextFor(items), "again after a large change");
+  assert.equal(calls[1].ticket, "add a parser\n\nnow the rest");
+  const state = () => JSON.parse(readFileSync(join(home, "offer", "sessions.json"), "utf8"));
+  assert.equal(state().s1.offers, 2);
+  assert.equal(state().s1.mode, "auto");
+  assert.equal(run1({ session_id: "s2" }, { ...env, BOUNCER_OFFER: "off" }), null, "BOUNCER_OFFER=off");
+  // Nothing open: one line and no model turn. A failure: silence, noted, and not tried again.
+  answer = { items: [] };
+  assert.deepEqual(Object.keys(run1({ session_id: "s2c" })), ["systemMessage"]);
+  answer = { error: "no network" };
+  assert.equal(run1({ session_id: "s2d" }), null);
+  assert.equal(JSON.parse(readFileSync(join(home, "offer", "last.json"), "utf8")).error, "no network");
+  const tried = calls.length;
+  assert.equal(run1({ session_id: "s2d" }), null);
+  assert.equal(calls.length, tried, "a failed check is not paid for on every turn");
+  answer = { items };
+  // Edits outside any checkout: nothing to read, nothing recorded.
+  const loose = join(dir, "loose.jsonl");
+  writeFileSync(loose, [user("add a parser"), edit("/nowhere/parse.ts", 3), say("Done.")].join("\n"));
+  assert.equal(run1({ session_id: "s2e", transcript_path: loose }), null);
+  assert.equal(calls.length, tried);
+  assert.equal(state().s2e, undefined);
   // ask: one question first, as before.
-  const asked = hook({ ...input, session_id: "s2a" }, { ...env, BOUNCER_OFFER: "ask" });
+  const asked = run1({ session_id: "s2a" }, { ...env, BOUNCER_OFFER: "ask" });
   assert.match(asked.reason, /^bouncer-verify, offer on done: this session changed \d+ code files?, /);
   assert.match(asked.reason, /`bouncer id`.*\$0\.06/);
   assert.match(asked.reason, /AskUserQuestion/);
@@ -112,23 +178,44 @@ try {
   assert.equal(modeOf({}, home), "ask");
   assert.equal(modeOf({ BOUNCER_OFFER: "auto" }, home), "auto", "the environment wins");
   assert.equal(modeOf({ BOUNCER_OFFER: "no" }, home), "off");
-  assert.match(hook({ ...input, session_id: "s2b" }, env).reason, /^bouncer-verify, offer on done/, "the saved mode is used");
+  assert.match(run1({ session_id: "s2b" }, env).reason, /^bouncer-verify, offer on done/, "the saved mode is used");
   writeFileSync(join(home, "offer", "mode"), "nonsense\n");
   assert.equal(modeOf({}, home), "auto", "an unknown saved mode is the default");
   rmSync(join(home, "offer", "mode"));
-  assert.equal(hook({ ...input, session_id: "s3" }, { ...env, CLAUDE_CODE_ENTRYPOINT: "sdk-cli", CLAUDE_CODE_SESSION_ATTENDED: "" }), null, "headless");
-  assert.ok(hook({ ...input, session_id: "s4" }, { ...env, CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }), "the SDK attended (the desktop app) still offers");
+  assert.equal(run1({ session_id: "s3" }, { ...env, CLAUDE_CODE_ENTRYPOINT: "sdk-cli", CLAUDE_CODE_SESSION_ATTENDED: "" }), null, "headless");
+  assert.equal(run1({ session_id: "s3b" }, { ...env, CLAUDE_CODE_ENTRYPOINT: "claude-vscode", CLAUDE_CODE_SESSION_ATTENDED: "0" }), null, "headless, started from an editor's session");
+  assert.ok(run1({ session_id: "s4" }, { ...env, CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }), "the SDK attended (the desktop app) still offers");
   mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
   writeFileSync(join(env.CLAUDE_CONFIG_DIR, "settings.json"), JSON.stringify({ enabledPlugins: { "bouncer-verify@bouncer": true } }));
-  assert.equal(hook({ ...input, session_id: "s5" }, env), null, "a settings copy stands down for the plugin");
-  assert.ok(hook({ ...input, session_id: "s6" }, { ...env, CLAUDE_PLUGIN_ROOT: "/p" }), "the plugin's own hook runs");
+  assert.equal(run1({ session_id: "s5" }, env), null, "a settings copy stands down for the plugin");
+  assert.ok(run1({ session_id: "s6" }, { ...env, CLAUDE_PLUGIN_ROOT: "/p" }), "the plugin's own hook runs");
   rmSync(join(env.CLAUDE_CONFIG_DIR, "settings.json"));
 
   // As Claude Code runs it: stdin in, JSON or nothing out, exit 0 even on junk.
-  const run = (stdin, extra = {}) => spawnSync(process.execPath, [HOOK], { input: stdin, encoding: "utf8", env: { ...process.env, ...env, ...extra } });
-  const ran = run(JSON.stringify({ session_id: "s7", transcript_path: transcript }));
-  assert.equal(ran.status, 0, ran.stderr);
-  assert.equal(JSON.parse(ran.stdout).decision, "block");
+  // A stand-in npx on PATH says what it was given.
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const run = (stdin, extra = {}) => spawnSync(process.execPath, [HOOK], { input: stdin, encoding: "utf8", env: { ...process.env, ...env, PATH: `${bin}${delimiter}${process.env.PATH}`, ...extra } });
+  if (process.platform !== "win32") {
+    const npx = (body) => {
+      writeFileSync(join(bin, "npx"), `#!${process.execPath}\n${body}`);
+      chmodSync(join(bin, "npx"), 0o755);
+    };
+    const got = join(dir, "got.json");
+    npx(`require("fs").writeFileSync(${JSON.stringify(got)}, JSON.stringify({ argv: process.argv.slice(2), ticket: require("fs").readFileSync(0, "utf8") })); console.log(${JSON.stringify(JSON.stringify(items))});`);
+    const ran = run(JSON.stringify({ session_id: "s7", transcript_path: transcript }));
+    assert.equal(ran.status, 0, ran.stderr);
+    assert.equal(JSON.parse(ran.stdout).hookSpecificOutput.additionalContext, contextFor(items));
+    const given = JSON.parse(readFileSync(got, "utf8"));
+    assert.deepEqual(given.argv, ["-y", PIN, "id", "--ticket", "-", "--repo", one, "--json"]);
+    assert.equal(given.ticket, "add a parser\n\nnow the rest");
+    for (const [id, body, why] of [["s7b", 'console.error("first\\nnot signed in"); process.exit(1);', /^not signed in$/], ["s7c", 'console.log("hello");', /no list/]]) {
+      npx(body);
+      const failed = run(JSON.stringify({ session_id: id, transcript_path: transcript }));
+      assert.deepEqual([failed.status, failed.stdout], [0, ""], "a failed check says nothing");
+      assert.match(JSON.parse(readFileSync(join(home, "offer", "last.json"), "utf8")).error, why);
+    }
+  }
   for (const junk of ["", "{ not json", JSON.stringify({ transcript_path: join(dir, "missing.jsonl") })]) {
     const quiet = run(junk);
     assert.equal(quiet.status, 0);
@@ -151,7 +238,16 @@ try {
   assert.ok(existsSync(join(home, "offer", "offer-on-done.mjs")), "the hook copied under BOUNCER_HOME");
   offer("on");
   assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks.Stop.length, 2, "on twice adds it once");
-  assert.match(offer("status").stdout, /^on, auto: runs the ID check when your agent hands back code \(about \$0\.06 each\)\. Through a Stop hook in /);
+  assert.match(offer("status").stdout, /^on, auto: lists what your agent decided.*\(about \$0\.06 each\)\. Through a Stop hook in /);
+  assert.equal(after.hooks.Stop[1].hooks[0].timeout, JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks.Stop[0].hooks[0].timeout, "the plugin's timeout");
+  assert.match(offer("status").stdout, /The last check failed \(.*\): /);
+  writeFileSync(join(home, "offer", "offer-on-done.mjs"), "// from an older version");
+  assert.match(offer("status").stdout, /older copy: `bouncer on` updates it/);
+  // The short names.
+  const bouncer = (...args) => spawnSync(process.execPath, [CLI, ...args, "--settings", settings], { encoding: "utf8", env: { ...process.env, BOUNCER_HOME: home } });
+  assert.match(bouncer("off").stdout, /^off\. On again: bouncer on/);
+  assert.match(bouncer("on").stdout, /^on, auto: /);
+  assert.ok(!/older copy/.test(offer("status").stdout));
   const before = spawnSync(process.execPath, [CLI, "offer", "--settings", settings, "status"], { encoding: "utf8", env: { ...process.env, BOUNCER_HOME: home } });
   assert.match(before.stdout, /^on, auto: .*Through a Stop hook in /, "--settings before the command");
   assert.match(offer("ask").stdout, /^on, ask: your agent asks whether to check/);
@@ -165,7 +261,7 @@ try {
   assert.equal(off.status, 0, off.stderr);
   assert.deepEqual(JSON.parse(readFileSync(settings, "utf8")).hooks.Stop, [{ hooks: [{ type: "command", command: "echo mine" }] }]);
   assert.ok(existsSync(join(home, "offer", "off")));
-  assert.equal(hook({ ...input, session_id: "s8" }, env), null, "the off flag stops it");
+  assert.equal(run1({ session_id: "s8" }), null, "the off flag stops it");
   writeFileSync(settings, JSON.stringify({ enabledPlugins: { "bouncer-verify@bouncer": true } }));
   assert.match(offer("on").stdout, /^on, auto: .*Through the bouncer-verify plugin\./);
   assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks, undefined, "no copy beside the plugin");

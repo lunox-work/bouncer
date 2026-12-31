@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Check on done (hooks/offer-on-done.mjs): when a Claude Code session that
-// changed code hands the turn back, the agent runs Bouncer's ID check
-// (mode auto, the default) or asks whether to (mode ask). The bouncer-verify
+// changed code hands the turn back, the hook runs Bouncer's ID check and the
+// agent shows the list (mode auto, the default), or the agent asks whether to
+// (mode ask). `bouncer on` and `bouncer off` are its short names. The bouncer-verify
 // plugin turns it on by itself; installed another way (the skills CLI, a
 // copied skill folder), `on` adds it to Claude Code's user settings, which
 // the skill does on its first use.
 //
 //   node bin/offer.mjs [status | on | auto | ask | off] [--settings <file>]
 //
-//   status             whether it is on, in which mode, and through what (the default)
+//   status             whether it is on, in which mode, through what, and what
+//                      went wrong when the last check failed (the default)
 //   on                 through the plugin when it is enabled, else a copy of
 //                      the hook under BOUNCER_HOME/offer/ run from a Stop hook
 //                      in the user settings; the mode stays as it was
@@ -25,7 +27,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HOME } from "./lib.mjs";
+import { HOME, readJson } from "./lib.mjs";
 import { modeOf } from "../hooks/offer-on-done.mjs";
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "hooks", "offer-on-done.mjs");
@@ -34,6 +36,7 @@ const FLAG = join(DIR, "off");
 const COPY = join(DIR, "offer-on-done.mjs");
 const MODE = join(DIR, "mode");
 const MARK = "offer-on-done.mjs";
+const LAST = join(DIR, "last.json");
 
 const USAGE = "usage: bouncer offer [status | on | auto | ask | off] [--settings <file>]";
 const argv = process.argv.slice(2);
@@ -80,7 +83,7 @@ function write(settings) {
 
 /** What each mode does, as `status` and the switches say it. */
 const DOES = {
-  auto: "runs the ID check when your agent hands back code (about $0.06 each)",
+  auto: "lists what your agent decided without asking, when it hands back code (about $0.06 each)",
   ask: "your agent asks whether to check when it hands back code",
 };
 
@@ -90,8 +93,13 @@ if (command === "status") {
   const mode = modeOf(process.env, HOME);
   const through = pluginOn(settings) ? "the bouncer-verify plugin" : settingsHook(settings) ? `a Stop hook in ${SETTINGS}` : null;
   if (off || mode === "off") console.log(`off (${off ? FLAG : "BOUNCER_OFFER"})${through ? `; ${through} stays installed and stands down` : ""}`);
-  else if (through) console.log(`on, ${mode}: ${DOES[mode]}. Through ${through}.`);
-  else console.log("off: not installed. `bouncer offer on` adds it.");
+  else if (through) {
+    console.log(`on, ${mode}: ${DOES[mode]}. Through ${through}.`);
+    // Without the plugin the hook is a copy, which an update of the CLI does not touch.
+    if (!pluginOn(settings) && !(existsSync(COPY) && readFileSync(COPY, "utf8") === readFileSync(HOOK, "utf8"))) console.log("older copy: `bouncer on` updates it.");
+    const last = readJson(LAST, null);
+    if (last?.error) console.log(`The last check failed (${last.at}): ${last.error}`);
+  } else console.log("off: not installed. `bouncer on` adds it.");
 } else if (command === "on" || command === "auto" || command === "ask") {
   rmSync(FLAG, { force: true });
   if (command !== "on") {
@@ -108,15 +116,15 @@ if (command === "status") {
     copyFileSync(HOOK, COPY);
     const next = withoutOurs(settings);
     const hooks = next.hooks ?? {};
-    hooks.Stop = [...(hooks.Stop ?? []), { hooks: [{ type: "command", command: `node "${COPY.replace(/\\/g, "/")}"`, timeout: 10 }] }];
+    hooks.Stop = [...(hooks.Stop ?? []), { hooks: [{ type: "command", command: `node "${COPY.replace(/\\/g, "/")}"`, timeout: 120, statusMessage: "Bouncer is checking what you never said" }] }];
     write({ ...next, hooks });
-    console.log(`${what}. A Stop hook in ${SETTINGS} runs ${COPY}; it takes effect in new Claude Code sessions. ${mode === "ask" ? "Unasked instead: bouncer offer auto" : "Asked first instead: bouncer offer ask"}. Off: bouncer offer off`);
+    console.log(`${what}. A Stop hook in ${SETTINGS} runs ${COPY}; it takes effect in new Claude Code sessions. Off: bouncer off`);
   }
 } else if (command === "off") {
   mkdirSync(DIR, { recursive: true });
-  writeFileSync(FLAG, "Check on done is off: `bouncer offer on` turns it back on.\n");
+  writeFileSync(FLAG, "Check on done is off: `bouncer on` turns it back on.\n");
   if (settingsHook(settings)) write(withoutOurs(settings));
-  console.log(`off${pluginOn(settings) ? " (the bouncer-verify plugin's hook stands down)" : ""}. On again: bouncer offer on`);
+  console.log(`off${pluginOn(settings) ? " (the bouncer-verify plugin's hook stands down)" : ""}. On again: bouncer on`);
 } else {
   console.error(USAGE);
   process.exit(1);

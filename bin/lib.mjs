@@ -2082,7 +2082,7 @@ export function audit(transcript, chain, since) {
  * not injected by the harness) and AskUserQuestion calls that came back
  * with an answer rather than an error. `bouncer confirm --by` reads it to
  * tell a person's confirmation from a session recording one on its own
- * (SKILL.md step 2), and judge prints it beside the verdict.
+ * (verdict-steps.md step 2), and judge prints it beside the verdict.
  */
 export function personAnswers(transcript, since, until) {
   const out = { personTurns: 0, questionsAnswered: 0, questionsUnanswered: 0 };

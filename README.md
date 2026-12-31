@@ -95,28 +95,39 @@ npx skills add lunox-work/bouncer -g
 Install the Bouncer skill from https://github.com/lunox-work/bouncer. Follow its INSTALL.md.
 ```
 
-That's it. You need Node and the login you already use: Claude Code, Codex
-or an API key. To update, remove, or add him to other agents, see
-[INSTALL.md](INSTALL.md).
+That's it, nothing to set up. You need Node and the login you already use:
+Claude Code, Codex or an API key. To update, remove, or add him to other
+agents, see [INSTALL.md](INSTALL.md).
 
 ## How to use him
 
-When your agent says it is done, ask it: **_"is this really done?"_**
-You get the list of decisions. In Claude Code you don't even have to ask:
-once he is installed, when a session that changed code hands back, your agent
-runs the list by itself, once, and again after a large change. Each costs
-about $0.06 (`bouncer offer ask` to be asked first, `bouncer offer off` to
-stop).
+**Prompt as you always do.** There is nothing to learn: no commands, no
+keywords, no setup.
 
-Want a pass or fail? Ask for a verdict. He runs `bouncer check`, which costs
-$1–4 and takes 10–25 minutes. He writes two sets of tests:
+> **You:** Write parseDuration, it turns text like 1h30m into seconds.
+>
+> **Your agent:** Done. It's in src/duration.js.
+>
+> **Bouncer: 2 things you didn't mention, so your agent decided:**
+>
+> - **What happens on empty text?** Throws an error. _Or: return 0._
+> - **Can the same unit repeat, like 1h1h?** Yes, they add up. _Or: reject it._
+>
+> Want any of these different? Just say so.
+>
+> **You:** empty should be 0. now add it to the timer page
 
-- **Public tests.** Your agent sees them and works against them.
-- **Hidden tests.** Only he sees them. They decide pass or fail.
+In Claude Code the list comes by itself when your agent hands back code, and
+again after a large change. Each takes about 12 seconds and $0.06. Answer it,
+or ignore it and carry on. Don't want it? Tell your agent to stop it. In other
+agents, ask what you'd ask anyway: _"is this really done?"_
+
+**Need to be sure?** Tell your agent you want proof. After your yes, he writes
+tests it never sees and gives you a pass or fail. That costs about $1–7, takes
+10–25 minutes, and asks you a few questions first.
 
 Every verdict leaves a card you can post: his answer, the counts and the
-failing rule, never a hidden test. `bouncer tally` keeps score of your agents
-at the door, on your machine only.
+failing rule, never a hidden test.
 
 ## The results, model by model
 

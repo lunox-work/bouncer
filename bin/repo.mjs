@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Points a spec at a package of an existing repository (SKILL.md, step 1).
+// Points a spec at a package of an existing repository (verdict-steps.md, step 1).
 // Runs bin/fit.mjs's detection at the base commit, then writes
 // specs/<slug>/toolchain.json: the runner and build fit found, plus
 //

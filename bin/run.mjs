@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A blind session (SKILL.md, step 4). N agent runs for a calibrated spec,
+// A blind session (verdict-steps.md, step 4). N agent runs for a calibrated spec,
 // each in a fresh copy of the template, the skeleton and the public suite,
 // briefed by prompts/agent.md. Per run, under runs/<slug>/<variant>/<n>/:
 // the transcript, the diff, the submitted src/ and run.json (session, every

@@ -27,13 +27,14 @@ installed.
 Lead with his `Bouncer:` lines word for word (`Let me see some ID.`, and
 anything beside it), then give the person the list as printed, all of it,
 with no voice of his inside it. They are questions, not bugs: never rank
-them, drop one, or say which pick is wrong. they would change is work the agent is not done with, and that may be all
-they wanted. Then offer the verdict with its cost (his `Cover charge`
-line, when printed, says it), and stop.
+them, drop one, or say which pick is wrong. Any pick they would
+change is work the agent is not done with, and that may be all they wanted.
+Then offer the verdict with its cost (his `Cover charge` line, when printed,
+says it), and stop.
 
 ## The verdict (minutes): `bouncer check`
 
-It reuses steps 1–5 of SKILL.md and the repository target
+It reuses steps 1–5 of [verdict-steps.md](verdict-steps.md) and the repository target
 ([repository.md](repository.md)); nothing here skips the person's
 confirmation. Run after `bouncer id` on the same change, it takes the ticket
 that read and keeps its list, so the person confirms the list they saw.
@@ -105,17 +106,17 @@ his voice. Then go on.
 - Draft `spec.md` by [prompts/repo/spec-from-ticket.md](prompts/repo/spec-from-ticket.md)
   with each listed pick as a `Decided:` item: the pick as the rule, its
   `Ticket:` line, and the listed alternative as `Instead:`.
-- Then step 2 of SKILL.md as written: `bouncer confirm <slug>`, one
+- Then step 2 of verdict-steps.md as written: `bouncer confirm <slug>`, one
   AskUserQuestion per decision (keep the agent's pick or take the other),
   edit `spec.md`, and `--by` only after their yes.
 
 ## 4. Prepare and judge the working tree
 
-- Say the cost first (SKILL.md "Cost"), then `bouncer prepare <slug>`.
+- Say the cost first (verdict-steps.md "Cost"), then `bouncer prepare <slug>`.
 - No handout: the code is already there. `bouncer judge <slug> --repo . --audit`
   judges the working tree against the base plus the public and hidden suites
   and the existing suite. `--card verdict.svg` writes the exchange to post,
   with the agent's own last claim from its transcript.
-- Relay the verdict as SKILL.md step 5 says. An `overfit` here often means a
+- Relay the verdict as verdict-steps.md step 5 says. An `overfit` here often means a
   pick the person changed in step 3: one retry for the agent with the failing
   scenario keys only.

@@ -18,9 +18,8 @@ Type these as two separate prompts:
 /plugin install bouncer-verify@bouncer
 ```
 
-The plugin also brings the list up for you: when a session that changed
-code hands back, you don't have to remember to ask. `bouncer offer off`
-stops it.
+That's all. When a session that changed code hands back, the list comes by
+itself. Don't want it? Tell your agent to stop it.
 
 ## Codex
 
@@ -55,7 +54,8 @@ say you are done.
 
 ## Check it works
 
-When your agent says it is done, ask it: **_"is this really done?"_**
+When your agent says it is done, ask it: **_"is this really done?"_** (In
+Claude Code the list comes without asking.)
 
 You get the list of decisions your agent made without asking you, in
 seconds. Ask for a verdict when you want pass or fail
