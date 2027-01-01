@@ -1,6 +1,6 @@
 # bouncer-verify
 
-Your coding agent says it's done. He checks. Lists every decision your agent made without asking you, then checks the work with tests it never saw. Local only: no MCP server and no sign-in.
+AI writes the code. You get the final say. Lists the choices your coding agent made and didn't mention. When you need proof, it checks the work with tests your agent never saw. Local only: no MCP server and no sign-in.
 
 ## Skills
 
@@ -28,7 +28,7 @@ claude plugin install bouncer-verify@bouncer
 
 ## Requirements
 
-- **bouncer**: Node ^20.19 or 22+. Runs the @lunox-work/bouncer@0.9.0 CLI through npx, which starts Claude Code, Codex or Anthropic API sessions and installs its test toolchain under ~/.bouncer/ once (network).
+- **bouncer**: Node ^20.19 or 22+. Runs the @lunox-work/bouncer@0.10.0 CLI through npx, which starts Claude Code, Codex or Anthropic API sessions and installs its test toolchain under ~/.bouncer/ once (network).
 
 ## No sign-in
 
@@ -36,9 +36,9 @@ The plugin bundles no MCP server: installing it asks for no sign-in, and its ski
 
 ## Check on done
 
-One Stop hook: when a session that changed code hands the turn back, it runs Bouncer's ID check through npx, once, and
+One hook: when a session that changed code hands the turn back, it runs Bouncer's ID check through npx, once, and
 again after a large change: one model session on the person's own account, about $0.06. It is
-given the person's own messages in the session and the change in the checkout, and the agent shows the list. Off:
+given the person's own messages in the session, what the agent wrote since the last of them and the change in the checkout. It shows the list in a terminal; elsewhere the agent does. Off:
 `bouncer off`, or `BOUNCER_OFFER=off`. Asked first: `bouncer offer ask`.
 
 ## Links
@@ -56,12 +56,17 @@ given the person's own messages in the session and the change in the checkout, a
   platform commands below themselves.
 - **Check on done (the plugin's one hook):** when a session hands the turn
   back, it reads that session's transcripts on the machine to count code
-  edits, and keeps what it fired on in `~/.bouncer/offer/`. When code
+  edits, and keeps what it fired on in `~/.bouncer/offer/`,
+  and the details
+  of a list until the person's next message, when the agent gets them. When code
   changed, it runs `bouncer id` through npx, without asking: that sends the
-  person's messages in the session, their answers to its questions, the
-  agent's last message and the change in the checkout to the model backend on their own account (next
-  item), about $0.06 each time, and nowhere else. `bouncer off` stops it;
-  `bouncer offer ask` has the agent ask first.
+  person's messages in the session, their answers to its questions, what the
+  agent wrote since their last message and the change in the checkout to the
+  model backend on their own account (next item), about $0.06 each time, and
+  nowhere else. Turned on with `bouncer on` instead of the plugin, the hook
+  runs the newest version on npm and updates its own copy in
+  `~/.bouncer/offer/`. `bouncer off` stops it; `bouncer offer ask` has the
+  agent ask first.
 - **Sent off the machine:** the spec, the ticket it came from and the code
   being judged go to the model backend the person chooses, on their own
   account: a Claude Code session, the Codex CLI, or the Anthropic API with

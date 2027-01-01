@@ -8,7 +8,18 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/offer-on-done.mjs\"",
             "timeout": 120,
-            "statusMessage": "Bouncer is checking what you never said"
+            "statusMessage": "Bouncer is checking what your agent didn't tell you"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/offer-on-done.mjs\"",
+            "timeout": 10
           }
         ]
       }

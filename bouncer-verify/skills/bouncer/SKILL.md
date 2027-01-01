@@ -17,7 +17,7 @@ description: >-
   by eye.
 license: MIT
 compatibility: >-
-  Node ^20.19 or 22+. Runs the @lunox-work/bouncer@0.9.0 CLI through npx, which starts
+  Node ^20.19 or 22+. Runs the @lunox-work/bouncer@0.10.0 CLI through npx, which starts
   Claude Code, Codex or Anthropic API sessions and installs its test toolchain
   under ~/.bouncer/ once (network).
 ---
@@ -29,14 +29,14 @@ an item's number, so never teach them one: work out what they want and do it.
 
 - **A `bouncer-verify,` message arrives:** do what it says.
 - **They doubt the work** ("is this really done?", "are you sure?"): **the
-  list**, about $0.06 and 12 seconds.
+  list**, about $0.06 and 20 seconds.
 - **They answer the list,** in any words: change what they said, leave the rest.
 - **They want proof, or a pass or fail:** **the verdict**. Say in one sentence
   that it takes 10–25 minutes and about $1–7, and start on their yes.
 - **They want the lists stopped, or back:** `bouncer offer off`, `bouncer
   offer on`.
 
-`bouncer <command>` here means `npx -y @lunox-work/bouncer@0.9.0 <command>
+`bouncer <command>` here means `npx -y @lunox-work/bouncer@0.10.0 <command>
 --voice`, the version this skill was written for. Nothing to install: npm
 fetches it once (about 1 MB). In a clone of bouncer itself, `node bin/cli.mjs`.
 It is local and needs no sign-in.
@@ -44,24 +44,26 @@ It is local and needs no sign-in.
 ## The list
 
 What the request never said, and what the agent picked. In Claude Code a hook
-runs it when a session that changed code hands back, and gives you the
-finished list. Otherwise run `bouncer id --ticket - --json` in the checkout,
+runs it when a session that changed code hands back. It shows the person the
+list, or gives it to you to show, and says which. Otherwise run `bouncer id --ticket - --short --json` in the checkout,
 with the request on stdin: what the person asked for, as they wrote it,
 follow-ups included. Never your summary of what was built. From an issue:
-`bouncer id --from <url | owner/repo#n | KEY> --json`.
+`bouncer id --from <url | owner/repo#n | KEY> --short --json`.
 
 Show every item and stop, like this, with no numbers and no commands:
 
 ```
-**Bouncer: 2 things you didn't mention, so your agent decided:**
+**Bouncer: 2 things your agent didn't tell you:**
 
-- **<question>** <chose> _Or: <instead>_
-- **<question>** <chose> _Or: <instead>_
+- <short>
+- <short>
 
-Want any of these different? Just say so.
+Want to change any? Just say so.
 ```
 
-They are questions, not bugs: never rank them, drop one, or say which pick is
+The rest of each item is for you, for when they ask or answer.
+
+They are choices the agent made, not bugs: never rank them, drop one, or say which pick is
 wrong.
 
 ## The verdict

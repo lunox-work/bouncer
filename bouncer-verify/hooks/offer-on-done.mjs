@@ -1,16 +1,26 @@
 #!/usr/bin/env node
 // Check on done: a Claude Code Stop hook. When a session that changed code
-// hands the turn back, it runs Bouncer's ID check on the change and hands
-// the agent the finished list to show. The person learns nothing new: they
-// prompt as always, and answer the list, or not, in their own words.
+// hands the turn back, it runs Bouncer's ID check on the change and shows
+// the person the finished list. They learn nothing new: they prompt as
+// always, and answer the list, or not, in their own words.
+//
+// Who shows it depends on where the session runs. In a terminal the hook does
+// (`systemMessage`), since Claude Code prints there, in full, whatever a Stop
+// hook hands the agent; the agent gets what is behind the list with the
+// person's next message, from this same file as a UserPromptSubmit hook,
+// which prints nothing. Elsewhere (the IDEs, the desktop app) `systemMessage`
+// comes out with "Stop says:" before every line and what the agent is handed
+// stays out of sight, so there the agent shows the list.
 //
 // - What was asked: the person's own messages and answers, from the
 //   session's transcript. Never the agent's words.
-// - What they were told: the agent's last message. A pick it already names
-//   is left out of the list.
+// - What they were told: what the agent wrote since their last message. A
+//   pick it already names is counted but not listed.
 // - What changed: the checkout the agent edited, as `bouncer id` reads it.
-// - The check: `npx @lunox-work/bouncer@<this version> id --json`, one model
-//   session on the person's own account, about $0.06 and 12 seconds. A check
+// - The check: `npx @lunox-work/bouncer@<this version> id --json` (from a copy
+//   made by `bouncer on`, the newest version, which then updates the copy;
+//   bin/hook-copy.mjs), one model
+//   session on the person's own account, about $0.06 and 20 seconds. A check
 //   that fails says nothing (`bouncer offer status` does).
 //
 // The mode is BOUNCER_OFFER, else BOUNCER_HOME/offer/mode, else "auto":
@@ -50,14 +60,14 @@ const EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const HEADLESS = /^(sdk-|mcp$)/;
 const KEEP_DAYS = 30;
 /** The CLI at this hook's version (`npm run skill:sync` moves the pin). */
-export const CLI = "@lunox-work/bouncer@0.9.0";
+export const CLI = "@lunox-work/bouncer@0.10.0";
 /** Under hooks.json's timeout, so a slow check ends here and is noted. */
 const CHECK_MS = 100_000;
 /** What was asked is cut past this: the start and the latest are kept. */
 const TICKET_CHARS = 40_000;
 /** Claude Code cuts a hook's text at 10,000 characters: a list past that gets shorter fields. */
 const CONTEXT_CHARS = 9_900;
-const FIELD_CHARS = [600, 300, 150];
+const FIELD_CHARS = [400, 200, 90];
 
 // --- what the final message claims (bin/door-rules.mjs, copied) -------------
 const NEGATED =
@@ -241,42 +251,57 @@ export function questionFor({ large, files, lines }) {
   ].join("\n");
 }
 
+const oneLine = (text, most) => {
+  const line = String(text ?? "").replace(/\s+/g, " ").trim();
+  return line.length > most ? `${line.slice(0, most - 1)}…` : line;
+};
+const untold = (items) => items.filter((item) => item.told !== true);
+
 /**
- * The list as the person reads it, each field cut at `most` characters. No
- * numbers and no commands: it reads as a message they answer in their own
- * words. Under a message that already told some of the picks (`more`), it says
- * these are the others. The first one on a machine (`first`) also says where
- * it comes from.
+ * The list as the person reads it: what the agent did not tell them, a line
+ * each. No numbers and no commands, so there is nothing to learn: they answer
+ * in their own words. The first one on a machine (`first`) also says where it
+ * comes from. `plain` is without Markdown, for a terminal the hook writes to.
  */
-export function listFor(items, { most = FIELD_CHARS[0], first = false, more = false } = {}) {
-  const short = (text) => {
-    const line = String(text ?? "").replace(/\s+/g, " ").trim();
-    return line.length > most ? `${line.slice(0, most - 1)}…` : line;
-  };
-  return [
-    `**Bouncer: ${items.length === 1 ? "one" : items.length}${more ? " more" : ""} thing${items.length === 1 ? "" : "s"} you didn't mention, so your agent decided:**`,
+export function listFor(items, { first = false, plain = false } = {}) {
+  const rest = untold(items);
+  const lines = [
+    `**Bouncer: ${rest.length === 1 ? "one thing" : `${rest.length} things`} your agent didn't tell you:**`,
     "",
-    ...items.map((item) => `- **${short(item.question)}** ${short(item.chose)}${item.instead ? ` _Or: ${short(item.instead)}_` : ""}`),
+    ...rest.map((item) => `- ${oneLine(item.short || item.chose, 160)}`),
     "",
-    "Want any of these different? Just say so.",
-    ...(first ? ["", "_This comes by itself after code changes, for about $0.06 each. If you'd rather not have it, tell your agent._"] : []),
+    "Want to change any? Just say so.",
+    ...(first ? ["", "_You'll see this when your agent changes code. It costs about 6 cents each time. Don't want it? Tell your agent._"] : []),
   ].join("\n");
+  return plain ? lines.replace(/^\*\*(.*)\*\*$/m, "$1").replace(/^_(.*)_$/m, "$1") : lines;
 }
 
-/** The list and what to do with it, for the agent. */
-export function contextFor(items, options = {}) {
-  const texts = FIELD_CHARS.map((most) => contextAt(items, { ...options, most }));
+/**
+ * The list and what to do with it, for the agent, which also gets what is
+ * behind each line. `shown`: the person has seen it, and this comes with
+ * their next message.
+ */
+export function contextFor(items, { first = false, cli = CLI, shown = false } = {}) {
+  const at = (most) =>
+    [
+      shown
+        ? "bouncer-verify, the list: when your last turn ended, Bouncer showed the person the list under the line, what you had not told them about your change. They have seen it: don't show it again. Their message may answer it, or be about something else."
+        : "bouncer-verify, the list: Bouncer has read this change against the person's own words. They have not seen the list yet: show them everything under the line word for word, add nothing, and stop.",
+      `They are choices the agent made, not bugs. Never rank them, drop one or say which is wrong${shown ? "" : ", and change no code until they answer"}.`,
+      "They answer as they would any message, or carry on with something else: change what they say, and leave what they don't mention. Never ask them to use a number, a keyword or a command.",
+      `If they want these lists to stop, run \`npx -y ${cli} off\` (\`on\` brings them back). If they want proof the work is right, follow the bouncer skill, or without it \`npx -y ${cli} check --help\`; say first that it takes 10-25 minutes and about $1-7.`,
+      "Behind each line, for you:",
+      ...untold(items).map((item) => `- ${oneLine(item.question, most)} Now: ${oneLine(item.chose, most)}${item.where ? ` (${oneLine(item.where, 80)})` : ""}${item.instead ? ` Usual alternative: ${oneLine(item.instead, most)}` : ""}`),
+      "---",
+      listFor(items, { first }),
+    ].join("\n");
+  const texts = FIELD_CHARS.map(at);
   return texts.find((text) => text.length <= CONTEXT_CHARS) ?? texts.at(-1);
 }
-const contextAt = (items, options) =>
-  [
-    "bouncer-verify, the list: Bouncer has read this change against the person's own words. They have not seen the list yet: show them everything under the line word for word, add nothing, and stop.",
-    "They are questions, not bugs. Never rank them, drop one or say which pick is wrong, and change no code until they answer.",
-    "They answer as they would any message, or carry on with something else: change what they say, and leave what they don't mention. Never ask them to use a number, a keyword or a command. If they want the lists to stop, or want proof the work is right, follow the bouncer skill.",
-    `Where each pick is, for you: ${items.map((item, i) => `${i + 1} ${String(item.where || "-").slice(0, 80)}`).join("; ")}.`,
-    "---",
-    listFor(items, options),
-  ].join("\n");
+
+/** Which CLI to run: the plugin's own version, or from a copy (`bouncer on`), which no update reaches, the newest. */
+const isCopy = (env) => !env.CLAUDE_PLUGIN_ROOT;
+const cliFor = (env) => (isCopy(env) ? CLI.replace(/@[^@]+$/, "@latest") : CLI);
 
 /**
  * Runs the ID check: `{ items }`, or `{ error }`. npx runs in `cwd`, never in
@@ -289,9 +314,9 @@ export function runCheck({ ticket, told, repo, cwd, env = process.env }) {
   // Windows has no `npx` a process can start without a shell: run its script with this node.
   const script = join(dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js");
   const [bin, first] = process.platform === "win32" ? [process.execPath, [script]] : ["npx", []];
-  const ran = spawnSync(bin, [...first, "-y", CLI, "id", "--ticket", "-", "--repo", repo, "--told", message, "--json"], {
+  const ran = spawnSync(bin, [...first, "-y", cliFor(env), "id", "--ticket", "-", "--repo", repo, "--told", message, "--short", "--json"], {
     cwd,
-    env: { ...env, BOUNCER_VOICE: "0" },
+    env: { ...env, BOUNCER_VOICE: "0", ...(isCopy(env) ? { BOUNCER_HOOK_COPY: "1" } : {}) },
     input: ticket,
     encoding: "utf8",
     timeout: CHECK_MS,
@@ -344,10 +369,26 @@ function subagentTranscripts(transcript) {
     });
 }
 
+/** With the person's next message: what is behind the list they were shown, once. */
+function behindTheList(input, home) {
+  const statePath = join(home, "offer", "sessions.json");
+  try {
+    const state = JSON.parse(readFileSync(statePath, "utf8"));
+    const { next, ...rest } = state[input.session_id] ?? {};
+    if (!next) return null;
+    state[input.session_id] = rest;
+    writeFileSync(statePath, JSON.stringify(state));
+    return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: next } };
+  } catch {
+    return null; // no list yet on this machine
+  }
+}
+
 /** The hook on its stdin: what Claude Code is to be told, or null for nothing. `check` runs the ID check. */
 export function hook(input, env = process.env, check = runCheck) {
   if (input.stop_hook_active) return null;
   const home = bouncerHome(env);
+  if (input.hook_event_name === "UserPromptSubmit") return behindTheList(input, home);
   const mode = modeOf(env, home);
   if (mode === "off") return null;
   // A `claude -p` started from an attended session keeps that session's entry point, but says "0" itself.
@@ -387,7 +428,7 @@ export function hook(input, env = process.env, check = runCheck) {
   }
   if (mode === "ask") return { decision: "block", reason: questionFor(verdict) };
 
-  const { items, error } = check({ ticket, told: said, repo, cwd: join(home, "offer"), env });
+  const { items, error } = check({ ticket, told: session.last.includes(said.trim()) ? session.last : `${session.last}\n\n${said}`, repo, cwd: join(home, "offer"), env });
   const fresh = items?.filter((item) => item.told !== true) ?? [];
   const shown = join(home, "offer", "shown");
   const first = !existsSync(shown);
@@ -398,9 +439,20 @@ export function hook(input, env = process.env, check = runCheck) {
     // only `bouncer offer status` reads it
   }
   if (error) return null;
-  if (items.length === 0) return { systemMessage: "Bouncer: you left nothing open that this change answers." };
+  if (items.length === 0) return { systemMessage: "Bouncer: nothing to add this time." };
   if (fresh.length === 0) return null; // the agent has said it all
-  return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: contextFor(fresh, { first, more: fresh.length < items.length }) } };
+  if (env.CLAUDE_CODE_ENTRYPOINT !== "cli") return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: contextFor(items, { first, cli: cliFor(env) }) } };
+  try {
+    // Read again: another session may have written while this one checked.
+    const latest = JSON.parse(readFileSync(statePath, "utf8"));
+    latest[key] = { ...latest[key], next: contextFor(items, { shown: true, cli: cliFor(env) }) };
+    writeFileSync(statePath, JSON.stringify(latest));
+  } catch {
+    // the agent then has only the person's answer to go by
+  }
+  // It follows "Stop says:", so it starts on a line of its own. Claude Code prints it all in grey: the heading in orange, readable on a dark or a light theme, makes it seen.
+  const [heading, ...rest] = listFor(items, { first, plain: true }).split("\n");
+  return { systemMessage: ["", env.NO_COLOR ? heading : `\x1b[1;38;5;173m${heading}\x1b[0m`, ...rest].join("\n") };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
