@@ -4,7 +4,8 @@
 //
 //   node scripts/skill.mjs check            the rules below; exit 1 on any
 //   node scripts/skill.mjs sync             write package.json's version into
-//                                           the pins and copy the spec
+//                                           the pins and the packages in
+//                                           aliases/, and copy the spec
 //                                           prompts into the skill
 //                                           (npm `version` hook)
 //   node scripts/skill.mjs pack [--offline] one zip per skill in dist-skills/
@@ -25,7 +26,8 @@
 // CLI), `compatibility` at most 500, the body at most 500 lines, no symlinks,
 // every relative link in SKILL.md and references/*.md resolves inside the
 // skill's folder, every `<package>@x.y.z` pin and every plugin manifest
-// carries package.json's version, and marketplace.json lists exactly
+// carries package.json's version, so does every package in aliases/ (and its
+// range for this one), and marketplace.json lists exactly
 // PLUGINS. There is no `.mcp.json`: the plugin bundles no MCP server. It also refuses
 // the plugin directory's scanner traps (SCANNER_TRAPS) in every skill file.
 //
@@ -42,8 +44,8 @@
 // (what is sent where, for the directory's data-handling review; the
 // directory requires a README). One commit per change on top of origin's
 // branch, from HEAD or --rev. Builds the commit without touching the working
-// tree, index or any ref; --push sends it to origin. CI runs it on push to
-// main.
+// tree, index or any ref; --push sends it to origin. release.yml runs it on a
+// push to main, once npm has the version the plugin pins.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -218,6 +220,7 @@ function check() {
   problems.push(...checkPlugins(names));
   problems.push(...checkMcp());
   problems.push(...checkHooks());
+  problems.push(...checkAliases());
   problems.push(...checkBundledPrompts());
   return problems;
 }
@@ -313,7 +316,29 @@ function readJson(path) {
   return existsSync(full) ? JSON.parse(readFileSync(full, "utf8")) : null;
 }
 
+/** aliases/: the package's older names, each a package that runs this one at the same version. */
+function aliases() {
+  return readdirSync(join(ROOT, "aliases")).sort().map((name) => `aliases/${name}/package.json`).filter((path) => existsSync(join(ROOT, path)));
+}
+
+function checkAliases() {
+  const problems = [];
+  for (const path of aliases()) {
+    const json = readJson(path);
+    if (json.version !== PKG.version) problems.push(`${path}: version ${json.version}, package.json is ${PKG.version} (npm run skill:sync)`);
+    const range = json.dependencies?.[PKG.name];
+    if (range !== `^${PKG.version}`) problems.push(`${path}: needs ${PKG.name} ${range}, not ^${PKG.version} (npm run skill:sync)`);
+  }
+  return problems;
+}
+
 function sync() {
+  for (const path of aliases()) {
+    const json = readJson(path);
+    json.version = PKG.version;
+    json.dependencies = { ...json.dependencies, [PKG.name]: `^${PKG.version}` };
+    writeFileSync(join(ROOT, path), `${JSON.stringify(json, null, 2)}\n`);
+  }
   if (existsSync(BUNDLED_INTO)) rmSync(BUNDLED_INTO, { recursive: true });
   for (const [source, copy] of bundledPrompts()) {
     mkdirSync(dirname(copy), { recursive: true });

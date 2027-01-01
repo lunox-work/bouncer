@@ -50,6 +50,32 @@ session.
 - **No hidden test leaves the judge.** A change must not print, log or post a
   hidden test's name, body or compiler output.
 
+## Release
+
+1. In a pull request, run `npm version <x.y.z> --no-git-tag-version`. Every
+   version pin and the packages in `aliases/` follow.
+2. Merge it. That is the release: `.github/workflows/release.yml` runs the
+   tests on every push to `main`, publishes each package whose version npm
+   doesn't have yet, then updates the plugin and makes the tag and the release
+   page. A merge that leaves the version alone publishes nothing. If a test
+   fails, nothing is published and the plugin stays as it was.
+3. Try it as a newcomer would: `npx @lunox-work/bouncer on` in an empty home
+   folder. A published version can't be replaced: a mistake in one is fixed by
+   the next.
+
+npm trusts that workflow by its file name in this repository
+([trusted publishing](https://docs.npmjs.com/trusted-publishers)), so no token
+is stored. A maintainer of the packages sets it up once, and again if the file
+is renamed, just before a release (npm drops a setup that hasn't published
+within two days):
+
+```sh
+npm login
+for p in @lunox-work/bouncer duediligence independent-test independent-tests; do
+  npx npm@11.21.3 trust github $p --repo lunox-work/bouncer --file release.yml --allow-publish
+done
+```
+
 ## Reporting a wrong verdict
 
 Open an issue with the spec slug, the verdict, the failing scenario keys and

@@ -1,0 +1,99 @@
+# On every push to main: runs the tests, then publishes each package whose
+# version npm doesn't have yet (this one and the three in aliases/). Merging a
+# version bump is the release; any other merge publishes nothing. Only then
+# does the claude-plugin branch move, because the plugin runs the CLI at
+# exactly this version. npm trusts this file by name in this repository
+# (trusted publishing), so no token is stored anywhere; renaming it means
+# telling npm again. Steps: CONTRIBUTING.md, Release.
+name: release
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One at a time, so merges close together can't publish a version twice or
+# leave the plugin branch at the older of the two.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  # Installs nothing: the only job that can publish runs no package's code.
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Publish what npm doesn't have yet
+        run: |
+          for dir in . aliases/*/; do
+            name="$(node -p 'require(process.argv[1]).name' "$PWD/$dir/package.json")"
+            version="$(node -p 'require(process.argv[1]).version' "$PWD/$dir/package.json")"
+            status="$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$version")"
+            case "$status" in
+              200) echo "npm already has $name $version" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+              404)
+                echo "Publishing $name $version" | tee -a "$GITHUB_STEP_SUMMARY"
+                (cd "$dir" && npm publish) ;;
+              *)
+                echo "::error::npm answered $status when asked for $name $version"
+                exit 1 ;;
+            esac
+          done
+
+  # Keeps the claude-plugin branch, which the Claude plugin directory tracks,
+  # in step with the plugin's files on main. See scripts/skill.mjs.
+  plugin-branch:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node scripts/skill.mjs plugin-branch --push
+
+  # The tag and the release page, with GitHub's own list of what changed.
+  release-page:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          tag="v$(node -p 'require("./package.json").version')"
+          if [ -n "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")" ]; then
+            echo "$tag is already there"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
