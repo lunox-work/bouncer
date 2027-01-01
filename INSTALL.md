@@ -1,12 +1,24 @@
 # Install Bouncer
 
-Pick your agent. Each way takes under a minute.
+**Claude Code, one line in a terminal:**
+
+```sh
+npx @lunox-work/bouncer on
+```
+
+Start a new session and prompt as you always do. The list comes by itself when
+your agent changes code. It keeps itself up to date: each check runs the newest
+version on npm. To stop it, tell your agent, or run
+`npx @lunox-work/bouncer off`.
+
+That is the list alone. For proof from hidden tests too, or another agent, use
+one of the ways below. Each takes under a minute.
 
 You need Node 20.19 or later, and the login you already use: Claude Code,
 Codex, or an `ANTHROPIC_API_KEY`. Nothing else. The skill fetches its CLI
 through npx the first time (about 1 MB), at the version it was written for.
 
-## Claude Code
+## Claude Code, as a plugin
 
 Type these as two separate prompts:
 
@@ -59,13 +71,14 @@ Claude Code the list comes without asking.)
 
 You get the list of decisions your agent made without asking you, in
 seconds. Ask for a verdict when you want pass or fail
-([README](README.md#how-to-use-him)).
+([what that is](docs/VERDICT.md)).
 
 ## Update or remove
 
 | Agent       | Update                                     | Remove                                       |
 | ----------- | ------------------------------------------ | -------------------------------------------- |
-| Claude Code | `/plugin marketplace update bouncer`       | `/plugin uninstall bouncer-verify@bouncer`   |
+| Claude Code, one line | by itself                           | `npx @lunox-work/bouncer off`                |
+| Claude Code plugin | `/plugin marketplace update bouncer`       | `/plugin uninstall bouncer-verify@bouncer`   |
 | Codex       | `codex plugin marketplace upgrade bouncer` | `codex plugin remove bouncer-verify@bouncer` |
 | skills CLI  | `npx skills update bouncer -g`             | `npx skills remove bouncer -g`               |
 

@@ -23,17 +23,15 @@
 //
 // Exit 0, or 1 when the settings file is not JSON it can safely rewrite.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { HOME, readJson } from "./lib.mjs";
+import { COPY, copyIsCurrent, writeCopy } from "./hook-copy.mjs";
 import { modeOf } from "../hooks/offer-on-done.mjs";
 
-const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "hooks", "offer-on-done.mjs");
 const DIR = join(HOME, "offer");
 const FLAG = join(DIR, "off");
-const COPY = join(DIR, "offer-on-done.mjs");
 const MODE = join(DIR, "mode");
 const MARK = "offer-on-done.mjs";
 const LAST = join(DIR, "last.json");
@@ -66,11 +64,18 @@ const isOurs = (hook) => typeof hook?.command === "string" && hook.command.inclu
 const pluginOn = (settings) => Object.entries(settings.enabledPlugins ?? {}).some(([id, on]) => on === true && id.startsWith("bouncer-verify@"));
 const settingsHook = (settings) => (settings.hooks?.Stop ?? []).some((group) => (group.hooks ?? []).some(isOurs));
 
-/** The settings without our Stop hook; groups left empty go too. */
+/** Stop makes the list; UserPromptSubmit gives the agent what is behind it, with the person's next message. */
+const EVENTS = ["Stop", "UserPromptSubmit"];
+
+/** The settings without our hooks; groups left empty go too. */
 function withoutOurs(settings) {
-  const stop = (settings.hooks?.Stop ?? []).map((group) => ({ ...group, hooks: (group.hooks ?? []).filter((hook) => !isOurs(hook)) })).filter((group) => group.hooks.length > 0);
-  const hooks = { ...(settings.hooks ?? {}), Stop: stop };
-  if (stop.length === 0) delete hooks.Stop;
+  const hooks = { ...(settings.hooks ?? {}) };
+  for (const event of EVENTS) {
+    const ours = (hooks[event] ?? []).some((group) => (group.hooks ?? []).some(isOurs));
+    if (!ours) continue;
+    hooks[event] = hooks[event].map((group) => ({ ...group, hooks: (group.hooks ?? []).filter((hook) => !isOurs(hook)) })).filter((group) => group.hooks.length > 0);
+    if (hooks[event].length === 0) delete hooks[event];
+  }
   const next = { ...settings, hooks };
   if (Object.keys(hooks).length === 0) delete next.hooks;
   return next;
@@ -87,6 +92,13 @@ const DOES = {
   ask: "your agent asks whether to check when it hands back code",
 };
 
+/** After `bouncer on`: all a person needs to know. */
+const WELCOME = [
+  "Bouncer is on. Start a new Claude Code session and talk to your agent like you always do.",
+  "When it changes code, you'll see what it didn't tell you.",
+  "It costs about 6 cents each time, on the login you already have. To turn it off, tell your agent, or run: npx @lunox-work/bouncer off",
+].join("\n");
+
 const settings = readSettings();
 if (command === "status") {
   const off = existsSync(FLAG);
@@ -95,8 +107,8 @@ if (command === "status") {
   if (off || mode === "off") console.log(`off (${off ? FLAG : "BOUNCER_OFFER"})${through ? `; ${through} stays installed and stands down` : ""}`);
   else if (through) {
     console.log(`on, ${mode}: ${DOES[mode]}. Through ${through}.`);
-    // Without the plugin the hook is a copy, which an update of the CLI does not touch.
-    if (!pluginOn(settings) && !(existsSync(COPY) && readFileSync(COPY, "utf8") === readFileSync(HOOK, "utf8"))) console.log("older copy: `bouncer on` updates it.");
+    // Without the plugin the hook is a copy, which its next check brings up to date.
+    if (!pluginOn(settings) && !copyIsCurrent()) console.log("older copy: `bouncer on` updates it.");
     const last = readJson(LAST, null);
     if (last?.error) console.log(`The last check failed (${last.at}): ${last.error}`);
   } else console.log("off: not installed. `bouncer on` adds it.");
@@ -110,15 +122,16 @@ if (command === "status") {
   const what = mode === "off" ? "on, but BOUNCER_OFFER=off in this environment holds it off" : `on, ${mode}: ${DOES[mode]}`;
   if (pluginOn(settings)) {
     if (settingsHook(settings)) write(withoutOurs(settings)); // the plugin's hook is the one that runs
-    console.log(`${what}. Through the bouncer-verify plugin.`);
+    console.log(command === "on" && mode === "auto" ? WELCOME : `${what}. Through the bouncer-verify plugin.`);
   } else {
-    mkdirSync(DIR, { recursive: true });
-    copyFileSync(HOOK, COPY);
+    writeCopy();
     const next = withoutOurs(settings);
     const hooks = next.hooks ?? {};
-    hooks.Stop = [...(hooks.Stop ?? []), { hooks: [{ type: "command", command: `node "${COPY.replace(/\\/g, "/")}"`, timeout: 120, statusMessage: "Bouncer is checking what you never said" }] }];
+    const ours = { type: "command", command: `node "${COPY.replace(/\\/g, "/")}"` };
+    hooks.Stop = [...(hooks.Stop ?? []), { hooks: [{ ...ours, timeout: 120, statusMessage: "Bouncer is checking what your agent didn't tell you" }] }];
+    hooks.UserPromptSubmit = [...(hooks.UserPromptSubmit ?? []), { hooks: [{ ...ours, timeout: 10 }] }];
     write({ ...next, hooks });
-    console.log(`${what}. A Stop hook in ${SETTINGS} runs ${COPY}; it takes effect in new Claude Code sessions. Off: bouncer off`);
+    console.log(command === "on" && mode === "auto" ? WELCOME : `${what}. A Stop hook in ${SETTINGS} runs ${COPY}; it takes effect in new Claude Code sessions. Off: bouncer off`);
   }
 } else if (command === "off") {
   mkdirSync(DIR, { recursive: true });

@@ -1,7 +1,7 @@
 {
   "name": "@lunox-work/bouncer",
-  "version": "0.9.0",
-  "description": "Your coding agent says it's done. He checks. Lists every decision your agent made without asking you, then checks the work with tests it never saw. For Claude Code, Codex, Cursor and any coding agent.",
+  "version": "0.10.0",
+  "description": "AI writes the code. You get the final say. Lists the choices your coding agent made and didn't mention. When you need proof, it checks the work with tests your agent never saw. For Claude Code, Codex, Cursor and any coding agent.",
   "keywords": [
     "bouncer",
     "independent-tests",
@@ -66,7 +66,7 @@
   ],
   "scripts": {
     "test": "node scripts/skill.mjs check && node test/api.mjs && node test/voice.mjs && node test/id.mjs && node test/id-comment.mjs && node test/ci-init.mjs && node test/confirm.mjs && node test/second.mjs && node test/door.mjs && node test/offer.mjs && node test/check.mjs && node test/fit.mjs && node test/platform.mjs && node test/hosted.mjs && node test/smoke.mjs",
-    "version": "node scripts/skill.mjs sync && git add skills hooks .claude-plugin",
+    "version": "node scripts/skill.mjs sync && git add skills hooks .claude-plugin aliases",
     "skill:check": "node scripts/skill.mjs check",
     "skill:sync": "node scripts/skill.mjs sync",
     "skill:pack": "node scripts/skill.mjs pack"

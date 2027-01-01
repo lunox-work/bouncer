@@ -1,12 +1,12 @@
 # test/smoke.mjs on every OS and Node line the package supports
 # (package.json engines): judge, handout, npm test, seal, and the
 # per-OS paths of bin/platform.mjs. The whole `npm test` chain (the other
-# thirteen files) once, on one OS and Node. No model is called.
+# thirteen files) once, on one OS and Node. No model is called. On main,
+# release.yml runs it before it publishes.
 name: test
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
   workflow_dispatch:
 
 permissions:

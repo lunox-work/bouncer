@@ -173,6 +173,19 @@ Streaming with the files still opened shows the first item at 8.3–10.1 s.
 Each `where` mapped to the same file line both ways. The lists above were
 made the earlier way.
 
+### The list as Claude Code shows it
+
+2026-12-31, Sonnet 5.5 writing the list. In Claude Code the Stop hook asks for
+one plain line a pick and leaves out what the agent already told the person
+([short-list.json](https://github.com/lunox-work/bouncer-evidence/blob/main/short-list.json)).
+Six lists on small new files, with the wording as released, took 15 to 25 s
+(median 23) and $0.04 to $0.05. The same small change took 11 and 13 s without
+the two extras and 17 to 27 s with them. Of all 20 lists that day, two stalled
+at the model service for 99 and 220 s, and in a session the hook shows nothing
+past 100 s. The README's animation is one of these runs, shortened. Small
+files, one afternoon, one machine: larger changes take longer and cost more.
+The lines were read against the code once, by Claude, not blind.
+
 ## Tests written from the spec carry it to the agent
 
 The same seven specs, 15 runs per cell, graded by the same hidden suites. The

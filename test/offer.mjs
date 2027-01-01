@@ -101,24 +101,29 @@ try {
   assert.equal(repoOf([join(one, "a.ts"), join(two, "src", "gone", "b.ts"), join(two, "c.ts")]), two);
   // The list: nothing to learn, and short enough for Claude Code to pass whole.
   const items = [
-    { question: "What is a zero duration?", ticket: "silent", chose: "Returns 0.", where: "src/parse.ts:4", instead: "Throw." },
+    { question: "What is a zero duration?", ticket: "silent", chose: "Returns 0.", where: "src/parse.ts:4", instead: "Throw.", short: "`0h` gives 0" },
     { question: "Are signs allowed?", ticket: "silent", chose: "Rejects them.", where: "", instead: "" },
   ];
-  const list = listFor(items);
+  const told = (item) => ({ ...item, told: true });
   assert.equal(
-    list,
-    "**Bouncer: 2 things you didn't mention, so your agent decided:**\n\n- **What is a zero duration?** Returns 0. _Or: Throw._\n- **Are signs allowed?** Rejects them.\n\nWant any of these different? Just say so.",
+    listFor(items),
+    "**Bouncer: 2 things your agent didn't tell you:**\n\n- `0h` gives 0\n- Rejects them.\n\nWant to change any? Just say so.",
+    "a pick with no short line falls back to what was picked",
   );
-  assert.ok(!/^\s*\d+[.)]|`|\bbouncer (id|check|off)\b/im.test(listFor(items, { first: true })), "no numbers, no commands");
-  assert.match(listFor(items.slice(0, 1)), /one thing you didn't mention/);
-  assert.match(contextFor(items), /1 src\/parse\.ts:4; 2 -\./, "the agent gets the places the person is not shown");
-  const full = Array.from({ length: 12 }, () => ({ question: "q".repeat(900), chose: "c".repeat(900), where: "w".repeat(900), instead: "i".repeat(900) }));
-  assert.ok(contextFor(full).length < 10_000, "twelve overlong items still reach the agent whole");
+  assert.match(listFor([told(items[0]), items[1]]), /^\*\*Bouncer: one thing your agent didn't tell you:\*\*\n\n- Rejects them\.\n\n/);
+  assert.match(listFor(items.slice(0, 1)), /^\*\*Bouncer: one thing your agent didn't tell you:/);
+  assert.ok(!/^\s*\d+[.)]|\bbouncer (id|check|off)\b/im.test(listFor(items, { first: true })), "no numbers, no commands");
+  const context = contextFor([told(items[0]), items[1]]);
+  assert.ok(!context.includes("zero duration"), "what they were told is not behind any line");
+  assert.match(contextFor(items), /- What is a zero duration\? Now: Returns 0\. \(src\/parse\.ts:4\) Usual alternative: Throw\./, "the agent gets what is behind each line");
+  assert.match(contextFor(items), /`npx -y @lunox-work\/bouncer@[\d.]+ off`/, "it can stop the lists without the skill");
+  const full = Array.from({ length: 12 }, () => ({ question: "q".repeat(900), chose: "c".repeat(900), where: "w".repeat(900), instead: "i".repeat(900), short: "s".repeat(900) }));
+  assert.ok(contextFor(full, { first: true }).length < 10_000, "twelve overlong items still reach the agent whole");
   console.log("ok - the ticket is the person's own words, and the list reads as a message");
 
   // The hook end to end: its state, once per batch, the guards.
   const home = join(dir, "home");
-  const env = { BOUNCER_HOME: home, CLAUDE_CONFIG_DIR: join(dir, "claude"), CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ATTENDED: "1" };
+  const env = { BOUNCER_HOME: home, CLAUDE_CONFIG_DIR: join(dir, "claude"), CLAUDE_CODE_ENTRYPOINT: "claude-vscode", CLAUDE_CODE_SESSION_ATTENDED: "1" };
   const transcript = join(dir, "s1.jsonl");
   writeFileSync(transcript, [user("add a parser"), edit(join(one, "src/parse.ts"), 3), say("Tiny so far. Done."), user("and the rest of it"), edit(join(one, "src/parse.ts"), 12), say("Done. All tests pass.")].join("\n"));
   const input = { session_id: "s1", transcript_path: transcript };
@@ -126,18 +131,19 @@ try {
   let answer = { items };
   const check = (given) => (calls.push(given), answer);
   const run1 = (more, e = env) => hook({ ...input, ...more }, e, check);
+  const newest = { cli: "@lunox-work/bouncer@latest" }; // what a copy runs and names
   const first = run1();
   // auto, the default: the hook runs the check, and the agent gets the finished list.
   assert.equal(first.decision, undefined, "no block, which Claude Code shows as a hook error");
   assert.equal(first.hookSpecificOutput.hookEventName, "Stop");
-  assert.equal(first.hookSpecificOutput.additionalContext, contextFor(items, { first: true }));
-  assert.match(contextFor(items, { first: true }), /comes by itself after code changes/, "the first on a machine says so");
-  assert.ok(!/comes by itself/.test(contextFor(items)));
+  assert.equal(first.hookSpecificOutput.additionalContext, contextFor(items, { first: true, ...newest }));
+  assert.match(contextFor(items, { first: true }), /see this when your agent changes code/, "the first on a machine says so");
+  assert.ok(!/6 cents each time/.test(contextFor(items)));
   assert.match(contextFor(items), /^bouncer-verify, the list: .*word for word/);
   assert.ok(!/Not tonight|You're in/.test(contextFor(items)), "no voice in what the agent is handed");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].ticket, "add a parser\n\nand the rest of it");
-  assert.equal(calls[0].told, "Done. All tests pass.", "the last message only, which is what the person has just read");
+  assert.equal(calls[0].told, "Done. All tests pass.", "what the agent wrote since their last message");
   assert.equal(calls[0].repo, one);
   assert.equal(calls[0].cwd, join(home, "offer"), "npx never runs in the checkout");
   assert.equal(run1({ stop_hook_active: true }), null, "never twice in a turn");
@@ -145,19 +151,31 @@ try {
   assert.equal(calls.length, 1);
   const lots = Array.from({ length: LARGE_FILES }, (_, i) => write(join(one, `src/m${i}.ts`), 50));
   writeFileSync(transcript, [readFileSync(transcript, "utf8"), user("now the rest"), ...lots, say("All done, refactor finished.")].join("\n"));
-  assert.equal(run1()?.hookSpecificOutput.additionalContext, contextFor(items), "again after a large change");
+  assert.equal(run1()?.hookSpecificOutput.additionalContext, contextFor(items, newest), "again after a large change");
   assert.equal(calls[1].ticket, "add a parser\n\nand the rest of it\n\nnow the rest");
   const state = () => JSON.parse(readFileSync(join(home, "offer", "sessions.json"), "utf8"));
   assert.equal(state().s1.offers, 2);
   assert.equal(state().s1.mode, "auto");
   assert.equal(run1({ session_id: "s2" }, { ...env, BOUNCER_OFFER: "off" }), null, "BOUNCER_OFFER=off");
   // What the agent's message already told is left out, and nothing is shown when that was all of it.
-  answer = { items: [{ ...items[0], told: true }, items[1]] };
+  answer = { items: [told(items[0]), items[1]] };
   const others = run1({ session_id: "s2f" }).hookSpecificOutput.additionalContext;
-  assert.equal(others, contextFor([items[1]], { more: true }));
-  assert.match(others, /one more thing you didn't mention/);
+  assert.equal(others, contextFor([told(items[0]), items[1]], newest));
   assert.ok(!/zero duration/.test(others));
-  answer = { items: items.map((item) => ({ ...item, told: true })) };
+  // In a terminal the hook shows the list itself, with nothing of the agent's in it, and the agent gets that part with the next message, once.
+  const inTerminal = { ...env, CLAUDE_CODE_ENTRYPOINT: "cli" };
+  const prompt = (id) => hook({ session_id: id, hook_event_name: "UserPromptSubmit", prompt: "ok" }, inTerminal, check);
+  assert.equal(prompt("s2t"), null, "no list yet");
+  const direct = run1({ session_id: "s2t" }, { ...inTerminal, NO_COLOR: "1" });
+  assert.match(run1({ session_id: "s2k" }, inTerminal).systemMessage, /^\n\x1b\[1;38;5;173mBouncer: one thing your agent didn't tell you:\x1b\[0m\n\n- /);
+  assert.deepEqual(direct, { systemMessage: "\nBouncer: one thing your agent didn't tell you:\n\n- Rejects them.\n\nWant to change any? Just say so." });
+  const handed = prompt("s2t").hookSpecificOutput;
+  assert.equal(handed.hookEventName, "UserPromptSubmit");
+  assert.equal(handed.additionalContext, contextFor([told(items[0]), items[1]], { ...newest, shown: true }));
+  assert.match(handed.additionalContext, /^bouncer-verify, the list: .*They have seen it: don't show it again\./);
+  assert.equal(prompt("s2t"), null, "once");
+  assert.ok(!/[*_]{2}|^_|_$/m.test(listFor(items, { first: true, plain: true })), "no Markdown where nothing renders it");
+  answer = { items: items.map(told) };
   assert.equal(run1({ session_id: "s2g" }), null, "the agent has said it all");
   assert.deepEqual([2, 0], (({ items: all, shown }) => [all, shown])(JSON.parse(readFileSync(join(home, "offer", "last.json"), "utf8"))));
   // Nothing open: one line and no model turn. A failure: silence, noted, and not tried again.
@@ -213,15 +231,19 @@ try {
       chmodSync(join(bin, "npx"), 0o755);
     };
     const got = join(dir, "got.json");
-    npx(`require("fs").writeFileSync(${JSON.stringify(got)}, JSON.stringify({ argv: process.argv.slice(2), told: require("fs").readFileSync(process.argv[process.argv.indexOf("--told") + 1], "utf8"), ticket: require("fs").readFileSync(0, "utf8") })); console.log(${JSON.stringify(JSON.stringify(items))});`);
+    npx(`require("fs").writeFileSync(${JSON.stringify(got)}, JSON.stringify({ copy: process.env.BOUNCER_HOOK_COPY, argv: process.argv.slice(2), told: require("fs").readFileSync(process.argv[process.argv.indexOf("--told") + 1], "utf8"), ticket: require("fs").readFileSync(0, "utf8") })); console.log(${JSON.stringify(JSON.stringify(items))});`);
     const ran = run(JSON.stringify({ session_id: "s7", transcript_path: transcript }));
     assert.equal(ran.status, 0, ran.stderr);
-    assert.equal(JSON.parse(ran.stdout).hookSpecificOutput.additionalContext, contextFor(items));
+    assert.equal(JSON.parse(ran.stdout).hookSpecificOutput.additionalContext, contextFor(items, newest));
     const given = JSON.parse(readFileSync(got, "utf8"));
     const at = given.argv.indexOf("--told") + 1;
-    assert.deepEqual(given.argv, ["-y", PIN, "id", "--ticket", "-", "--repo", one, "--told", given.argv[at], "--json"]);
+    assert.deepEqual(given.argv, ["-y", "@lunox-work/bouncer@latest", "id", "--ticket", "-", "--repo", one, "--told", given.argv[at], "--short", "--json"], "a copy runs the newest version");
     assert.equal(given.told, "All done, refactor finished.");
     assert.ok(!existsSync(given.argv[at]), "the message is not kept");
+    assert.equal(given.copy, "1", "and has it bring the copy up to date");
+    assert.equal(run(JSON.stringify({ session_id: "s7p", transcript_path: transcript }), { CLAUDE_PLUGIN_ROOT: "/p" }).status, 0);
+    const plugin = JSON.parse(readFileSync(got, "utf8"));
+    assert.deepEqual([plugin.argv[1], plugin.copy], [PIN, undefined], "the plugin runs its own version");
     assert.equal(given.ticket, "add a parser\n\nand the rest of it\n\nnow the rest");
     for (const [id, body, why] of [["s7b", 'console.error("first\\nnot signed in"); process.exit(1);', /^not signed in$/], ["s7c", 'console.log("hello");', /no list/]]) {
       npx(body);
@@ -250,7 +272,10 @@ try {
   assert.equal(after.hooks.Stop[0].hooks[0].command, "echo mine");
   assert.match(after.hooks.Stop[1].hooks[0].command, /^node ".*offer[/\\]offer-on-done\.mjs"$/);
   assert.ok(existsSync(join(home, "offer", "offer-on-done.mjs")), "the hook copied under BOUNCER_HOME");
+  assert.equal(after.hooks.UserPromptSubmit.length, 1, "and one that hands the agent what is behind the list");
+  assert.equal(after.hooks.UserPromptSubmit[0].hooks[0].command, after.hooks.Stop[1].hooks[0].command);
   offer("on");
+  assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks.UserPromptSubmit.length, 1);
   assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks.Stop.length, 2, "on twice adds it once");
   assert.match(offer("status").stdout, /^on, auto: lists what your agent decided.*\(about \$0\.06 each\)\. Through a Stop hook in /);
   assert.equal(after.hooks.Stop[1].hooks[0].timeout, JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks.Stop[0].hooks[0].timeout, "the plugin's timeout");
@@ -260,7 +285,9 @@ try {
   // The short names.
   const bouncer = (...args) => spawnSync(process.execPath, [CLI, ...args, "--settings", settings], { encoding: "utf8", env: { ...process.env, BOUNCER_HOME: home } });
   assert.match(bouncer("off").stdout, /^off\. On again: bouncer on/);
-  assert.match(bouncer("on").stdout, /^on, auto: /);
+  const welcome = bouncer("on").stdout;
+  assert.match(welcome, /^Bouncer is on\. .*talk to your agent like you always do\./);
+  assert.match(welcome, /npx @lunox-work\/bouncer off/);
   assert.ok(!/older copy/.test(offer("status").stdout));
   const before = spawnSync(process.execPath, [CLI, "offer", "--settings", settings, "status"], { encoding: "utf8", env: { ...process.env, BOUNCER_HOME: home } });
   assert.match(before.stdout, /^on, auto: .*Through a Stop hook in /, "--settings before the command");
@@ -274,10 +301,12 @@ try {
   const off = offer("off");
   assert.equal(off.status, 0, off.stderr);
   assert.deepEqual(JSON.parse(readFileSync(settings, "utf8")).hooks.Stop, [{ hooks: [{ type: "command", command: "echo mine" }] }]);
+  assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks.UserPromptSubmit, undefined);
   assert.ok(existsSync(join(home, "offer", "off")));
   assert.equal(run1({ session_id: "s8" }), null, "the off flag stops it");
   writeFileSync(settings, JSON.stringify({ enabledPlugins: { "bouncer-verify@bouncer": true } }));
-  assert.match(offer("on").stdout, /^on, auto: .*Through the bouncer-verify plugin\./);
+  assert.match(offer("on").stdout, /^Bouncer is on\./);
+  assert.match(offer("status").stdout, /^on, auto: .*Through the bouncer-verify plugin\./);
   assert.equal(JSON.parse(readFileSync(settings, "utf8")).hooks, undefined, "no copy beside the plugin");
   writeFileSync(settings, "{ broken");
   const refused = offer("on");
